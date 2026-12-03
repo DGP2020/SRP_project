@@ -1,0 +1,64 @@
+# Project Context: AI-Enabled Digital Twin for Atmospheric Water Generation (AWG)
+
+## 1. Project Overview & Academic Scope
+* **Domain:** Applied Machine Learning, Sustainable Systems, Cyber-Physical Systems (Digital Twin)
+* **Institution:** Department of Computer Science & Engineering, TKM College of Engineering, Kollam, Kerala
+* **Objective:** Build an AI-driven predictive model for Atmospheric Water Generation (AWG) water yield and extend it into an interactive **Digital Twin Prototype** capable of real-time simulation, explainability, and economic feasibility analysis for Kerala's climate.
+* **Strict Scope Boundary:** 
+  * Do **NOT** generate or assume social survey data, household questionnaires, or physical IoT hardware sensor streams (physical sensor integration remains strictly in the *Future Scope* architecture).
+  * Keep all claims grounded in actual trained model outputs and simulated environmental/operational parameters.
+
+---
+
+## 2. Current Completed Implementation
+* **ML Pipeline:** Historical AWG Dataset → Preprocessing → Feature Engineering → **XGBoost Regressor** → Water Yield Prediction (Litres).
+* **Input Features (13):**
+  * *Temporal:* `Month`, `Day`, `Solar Hours`
+  * *Machine / Condenser Parameters:* `Tevp` (Evaporator Temp), `Thot` (Hot Side Temp), `Tcold` (Cold Side Temp), `Th_TEC` (Thermoelectric Cooler Temp)
+  * *Environmental Parameters:* `Solar Radiation`, `Ambient Temperature`, `Relative Humidity`, `Wind Speed`, `Absolute Pressure`, `Dew Point Temperature`
+* **Target Variable:** Predicted Water Yield (Litres).
+* **Evaluation Metrics Tracked:** MAE, RMSE, $R^2$ Score, and standard feature importance.
+
+---
+
+## 3. Target Technical Enhancements (To Implement)
+
+### Enhancement A: Explainable AI (SHAP) Integration
+* **Goal:** Move Explainable AI from "Future Work" to "Completed Work".
+* **Implementation:**
+  * Integrate `shap.TreeExplainer` on the trained XGBoost model.
+  * Generate global **SHAP Summary Plots** (identifying top drivers like Dew Point, Relative Humidity, and $\Delta T$ across `Thot`/`Tcold`) and local **SHAP Waterfall Plots** for single-instance predictions.
+
+### Enhancement B: Economic & Energy Feasibility Layer (Kerala Context)
+* **Goal:** Translate raw litre predictions into actionable cost-per-litre metrics.
+* **Implementation:**
+  * Estimate power consumption based on operating thermal parameters (`Th_TEC`, operating hours).
+  * Calculate **Energy Efficiency (Litres/kWh)** and **Cost per Litre (₹)** using standard **KSEB (Kerala State Electricity Board)** tariff slabs.
+  * Benchmark predicted AWG water cost against local commercial bottled/tanker water rates.
+
+### Enhancement C: Local Seasonal Simulation (Kerala Climate Profile)
+* **Goal:** Demonstrate practical deployment viability in Kerala without physical AWG hardware.
+* **Implementation:**
+  * Run batch inference across 12 months of representative local weather data (Kollam/Kerala temperature, relative humidity, and solar radiation profiles).
+  * Output a **Monthly Expected Water Yield & Efficiency Profile** comparing peak summer vs. monsoon performance.
+
+### Enhancement D: Interactive Streamlit Digital Twin Prototype
+* **Goal:** Bridge the gap between a static ML script and an interactive Digital Twin representation.
+* **Architecture & Features:**
+  1. **What-If Parameter Simulator:** Interactive sliders for environmental (`Ambient Temperature`, `Relative Humidity`, `Solar Radiation`, `Dew Point`) and machine (`Tevp`, `Thot`, `Tcold`, `Th_TEC`) inputs updating predicted yield in real time.
+  2. **Operational Anomaly / Efficiency Monitor:** Rule-based threshold alerts flagging suboptimal condenser temperature differentials or low-humidity conditions where energy cost per litre spikes.
+  3. **Live Explainability & Cost Panel:** Embedded SHAP explanation and real-time ₹/Litre breakdown for the current slider state.
+
+---
+
+## 4. Digital Twin Distinction & Architecture Rules
+When generating documentation, code comments, or presentation material, maintain this strict distinction:
+* **Completed Prototype (Software Digital Twin Layer):** Historical data + XGBoost prediction + SHAP explainability + KSEB cost engine + Streamlit monitoring/what-if dashboard.
+* **Proposed Future Architecture (Hybrid Physical-Digital Twin):** Physical AWG → IIoT Sensors → Real-Time Telemetry → Physics-Based Thermodynamic Model + Time-Series Forecasting (`LSTM`/`GRU`/`PatchTST`) + Bayesian Optimisation → Closed-loop control feedback.
+
+---
+
+## 5. Coding & Development Standards
+* **Stack:** Python, `xgboost`, `shap`, `scikit-learn`, `pandas`, `numpy`, `streamlit`, `plotly`/`matplotlib`.
+* **Hardware Constraint:** Keep all scripts, model artifacts, and Streamlit dashboards lightweight so they run smoothly on an 8 GB RAM consumer laptop without heavy background services.
+* **Code Style:** Modular structure separating `model_inference.py`, `economics.py`, `explainability.py`, and `app.py` (Streamlit UI). Never hardcode mock experimental metrics—compute them dynamically from the dataset and saved model.

@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "awg-digital-twin"
+version = "0.1.0"
+description = "Software-in-the-Loop (SIL) Hybrid Digital Twin for a solar-assisted Thermoelectric Cooler (TEC) Atmospheric Water Generator (AWG)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scikit-learn",
+    "xgboost",
+    "shap",
+    "scipy",
+    "pydantic>=2.0",
+    "httpx",
+    "pyarrow",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+]
+ui = [
+    "streamlit",
+    "plotly",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
