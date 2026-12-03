@@ -91,6 +91,10 @@ class TestDewPoint:
         with pytest.raises(ValueError):
             calc_dew_point(25.0, bad_rh)
 
+    def test_invalid_temperature_below_magnus_pole_raises_value_error(self) -> None:
+        with pytest.raises(ValueError):
+            calc_dew_point(-243.1, 50.0)
+
 
 class TestPsychrometricMaxYield:
     """Tests for calc_psychrometric_max_yield_l."""
