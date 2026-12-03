@@ -13,7 +13,7 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 | `TICKET-003` | XGBoost Model Wrapper & Live SHAP Attribution | `scripts/generate_synthetic_awg_data.py`, `src/ml_engine.py`, `src/benchmark.py`, `tests/test_ml_engine.py`, `tests/test_benchmark.py`, `docs/adr/0004-synthetic-baseline-dataset-bootstrap.md` | DONE | 7/7 new tests passing (104/104 total), 96% `src/ml_engine.py` / 96% total coverage; `predict()`+SHAP p50=8.94 ms |
 | `TICKET-004` | Dual-Layer Anomaly Detection & Predictive Maintenance | `src/diagnostics.py`, `tests/test_diagnostics.py` | DONE | 25/25 new tests passing (129/129 total), 95% `src/diagnostics.py` / 96% total coverage |
 | `TICKET-005` | Constrained Water-Energy Setpoint Optimizer | `src/optimizer.py`, `tests/test_optimizer.py`, `docs/adr/0005-coupled-thermal-optimizer-design.md` | DONE | 18/18 new tests passing (147/147 total), 95% `src/optimizer.py` / 96% total coverage; 10-profile mean 84.86 ms (max 167.67 ms < 250 ms) |
-| `TICKET-006` | Live Weather Client & Virtual AWG Plant Simulator (SIL) | `src/weather_client.py`, `src/simulator.py`, `tests/test_simulator.py` | PENDING | Depends on `TICKET-001`, `TICKET-005` |
+| `TICKET-006` | Live Weather Client & Virtual AWG Plant Simulator (SIL) | `src/weather_client.py`, `src/simulator.py`, `data/processed/open_meteo_cache.json`, `tests/test_weather_and_simulator.py` | DONE | 16/16 new tests passing (190/190 total), 96% `src/weather_client.py` / 95% `src/simulator.py` / 96% total coverage |
 | `TICKET-007` | Interactive Digital Twin Command Center (`app.py`) | `app.py` | DEFERRED | Deferred to Frontend Sprint |
 | `TICKET-009` | Economics (KSEB Tariffs) & Kerala Seasonal Simulation | `src/economics.py`, `data/processed/kollam_12month_climate.csv`, `tests/test_economics.py`, `docs/adr/0006-kseb-tariff-and-kerala-seasonal-profile.md` | DONE | 27/27 new tests passing (174/174 total), 97% `src/economics.py` / 96% total coverage |
 | `TICKET-008` | End-to-End Integration Test & Latency Benchmark | `tests/test_integration.py` | PENDING | Depends on `TICKET-001`..`TICKET-006`, `TICKET-009` |
@@ -212,3 +212,36 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 - **Handoff Notes for `TICKET-006` & `TICKET-008`:**
   - `TICKET-006` (`src/weather_client.py`, `src/simulator.py`): implement `OpenMeteoWeatherClient` (lazy `httpx` import, graceful fallback/mockable HTTP) and `VirtualAWGPlant` explicitly documented as a Software-in-the-Loop (SIL) Virtual AWG Plant Emulator reusing `ThermalCouplingModel`; keep per-tick loop fast (`< 350 ms/tick` end-to-end).
   - `TICKET-008` (`tests/test_integration.py`): wire full E2E closed-loop test across `VirtualAWGPlant` + `HybridPredictor` + `DiagnosticsEngine` + `SetpointOptimizer` + `TwinDatabase` + `calculate_economic_report` / `run_kerala_seasonal_simulation`, and benchmark end-to-end tick latency (`< 350 ms/tick`).
+
+
+## TICKET-006 Summary (Completed)
+- **Files Created / Modified:**
+  - `src/weather_client.py` (created; lazy `httpx` import inside `fetch_hourly_forecast()`, Open-Meteo Kollam `(8.8932, 76.6141)` hourly parser with `surface_pressure` hPa -> kPa `* 0.1`, atomic JSON cache write, graceful `ConnectError`/`TimeoutException` fallback)
+  - `src/simulator.py` (created; `VirtualAWGPlant` explicitly documented in module & class docstrings as a **Software-in-the-Loop (SIL) Virtual AWG Plant Emulator (not physical IIoT hardware)**, reusing `ThermalCouplingModel` and `src.physics` condensation gate)
+  - `data/processed/open_meteo_cache.json` (created; 24-hour seeded Kollam weather cache with consistent psychrometric `dew_point_2m` values)
+  - `tests/test_weather_and_simulator.py` (created; 16 unit, lazy-import, offline fallback, 100-tick replay, noise, fault, and setpoint actuation tests)
+  - `progress.md` (updated)
+- **RED Test Output (prior to `src/weather_client.py` & `src/simulator.py` implementation):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_weather_and_simulator.py -v` (`BypassSandbox: true`)
+  - Result: `collected 0 items / 1 error` (`ModuleNotFoundError: No module named 'src.simulator'`; `1 error in 5.35s`)
+  - Checkpoint commit: `a18cc40`
+- **GREEN Test Output (after implementation & final test additions):**
+  - Command: `.\.venv\Scripts\pytest.exe -v --cov=src --cov-report=term-missing` (`BypassSandbox: true`)
+  - Result: `190 passed, 14 warnings in 47.01s` (16 tests in `tests/test_weather_and_simulator.py` + 174 existing regression tests)
+  - Coverage: `src/__init__.py` 100%, `src/benchmark.py` 91%, `src/db.py` 96%, `src/diagnostics.py` 95%, `src/economics.py` 97%, `src/ml_engine.py` 96%, `src/optimizer.py` 95%, `src/physics.py` 99%, `src/schemas.py` 100%, `src/simulator.py` 95% (`174 stmts, 8 missed`), `src/weather_client.py` 96% (`90 stmts, 4 missed`) (`TOTAL: 1340 stmts, 57 missed, 96%`)
+- **Verified Interfaces (`src/weather_client.py` & `src/simulator.py`):**
+  - `OpenMeteoClient(latitude=8.8932, longitude=76.6141, cache_path="data/processed/open_meteo_cache.json", timeout_s=5.0)` (`__slots__`, alias `OpenMeteoWeatherClient`):
+    - `.fetch_hourly_forecast(forecast_days: int = 1) -> list[dict[str, Any]]` (lazy `import httpx`; falls back to `load_cache()` on `httpx.HTTPError` / `OSError` / parse errors)
+    - `.load_cache() -> list[dict[str, Any]]`
+  - `VirtualAWGPlant(stream_path="data/processed/test_stream.parquet", weather_records=None, fault_mode="normal", seed=42, temp_noise_std=0.15, rh_noise_std=1.0, fouling_rate_c_per_tick=0.3, coupling_model=None, dt_hours=1.0)` (`__slots__`):
+    - Properties: `.tick -> int`, `.fault_mode -> FaultMode`, `.fouling_offset -> float`
+    - `.step() -> TelemetryPacket` (replays Parquet or wraps weather records; draws deterministic Gaussian noise; advances active fault mode)
+    - `.apply_setpoint(setpoint: ControlSetpoint) -> None` (updates `Tevp`/`Tcold` on next `step()`, recalculates coupled `Thot`/`Th_TEC` + `fouling_offset` and physics-gated `actual_yield_l`)
+    - `.clear_setpoint() -> None`
+    - `.set_fault_mode(fault_mode: Literal["normal", "heatsink_fouling", "tec_degradation"]) -> None`
+    - `.clean_heatsink() -> None`
+    - `.reset() -> None`
+- **Handoff Notes for Final E2E `TICKET-008`:**
+  - Wire `VirtualAWGPlant` + `HybridPredictor` + `DiagnosticsEngine` + `SetpointOptimizer` + `TwinDatabase` + `calculate_economic_report` / `run_kerala_seasonal_simulation` inside `tests/test_integration.py`.
+  - Use `plant.fouling_offset` when calling `optimizer.optimize(packet, fouling_offset=plant.fouling_offset)` during closed-loop heatsink fouling recovery scenarios, and call `plant.apply_setpoint(setpoint)` / `plant.clean_heatsink()` for actuation and maintenance verification.
+  - Benchmark full per-tick closed-loop latency (`step()` -> `predict()` -> `evaluate()` -> `optimize()` -> `apply_setpoint()` -> DB inserts) against the `< 350 ms/tick` target.

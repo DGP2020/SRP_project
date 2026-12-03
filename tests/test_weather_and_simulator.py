@@ -418,9 +418,99 @@ def test_virtual_plant_apply_setpoint_updates_next_tick_and_coupled_physics() ->
 
 
 def test_virtual_plant_rejects_invalid_fault_mode() -> None:
-    """Verify explicit ValueError on invalid fault_mode."""
+    """Verify explicit ValueError on invalid fault_mode and parameter bounds."""
     with pytest.raises(ValueError, match="fault_mode"):
         VirtualAWGPlant(
             stream_path=Path("data/processed/test_stream.parquet"),
             fault_mode="unknown_fault",  # type: ignore[arg-type]
         )
+    with pytest.raises(ValueError, match="temp_noise_std"):
+        VirtualAWGPlant(stream_path=Path("data/processed/test_stream.parquet"), temp_noise_std=-0.1)
+    with pytest.raises(ValueError, match="rh_noise_std"):
+        VirtualAWGPlant(stream_path=Path("data/processed/test_stream.parquet"), rh_noise_std=-1.0)
+    with pytest.raises(ValueError, match="dt_hours"):
+        VirtualAWGPlant(stream_path=Path("data/processed/test_stream.parquet"), dt_hours=0.0)
+    with pytest.raises(ValueError, match="weather_records"):
+        VirtualAWGPlant(stream_path=None, weather_records=[])
+    with pytest.raises(ValueError, match="Either stream_path"):
+        VirtualAWGPlant(stream_path=None, weather_records=None)
+
+
+def test_virtual_plant_lifecycle_set_fault_mode_clear_setpoint_and_reset() -> None:
+    """Verify runtime fault transitions, clear_setpoint(), properties, and reset()."""
+    plant = VirtualAWGPlant(
+        stream_path=Path("data/processed/test_stream.parquet"),
+        seed=42,
+        temp_noise_std=0.0,
+        rh_noise_std=0.0,
+    )
+    assert plant.tick == 0
+    assert plant.fault_mode == "normal"
+    assert plant.fouling_offset == 0.0
+
+    pkt0 = plant.step()
+    assert plant.tick == 1
+
+    plant.set_fault_mode("heatsink_fouling")
+    assert plant.fault_mode == "heatsink_fouling"
+    _ = plant.step()
+    assert plant.fouling_offset == pytest.approx(0.3)
+
+    plant.apply_setpoint(
+        ControlSetpoint(
+            recommended_tevp=12.0,
+            recommended_tcold=9.5,
+            expected_yield_l=0.4,
+            expected_kwh_per_l=0.75,
+            baseline_kwh_per_l=0.95,
+            estimated_savings_pct=21.0,
+            optimization_converged=True,
+        )
+    )
+    pkt_sp = plant.step()
+    assert pkt_sp.Tevp == pytest.approx(12.0)
+    assert pkt_sp.Tcold == pytest.approx(9.5)
+
+    plant.clear_setpoint()
+    plant.set_fault_mode("normal")
+    plant.reset()
+    assert plant.tick == 0
+    assert plant.fouling_offset == 0.0
+    pkt_reset = plant.step()
+    assert pkt_reset.model_dump() == pkt0.model_dump()
+
+
+def test_open_meteo_client_validation_and_dew_point_fallback(tmp_path: Path) -> None:
+    """Verify input validation, missing dew_point_2m fallback, and malformed payload handling."""
+    with pytest.raises(ValueError, match="timeout_s"):
+        OpenMeteoClient(timeout_s=0.0)
+
+    client = OpenMeteoClient(cache_path=tmp_path / "cache.json")
+    with pytest.raises(ValueError, match="forecast_days"):
+        client.fetch_hourly_forecast(forecast_days=0)
+
+    payload_no_dp = _sample_open_meteo_payload(n_hours=2)
+    del payload_no_dp["hourly"]["dew_point_2m"]
+    records = OpenMeteoClient._parse_payload(payload_no_dp)
+    assert len(records) == 2
+    assert records[0]["Dew_Point_Temp"] == pytest.approx(
+        calc_dew_point(records[0]["Ambient_Temp"], records[0]["Relative_Humidity"]),
+        abs=1e-4,
+    )
+
+    with pytest.raises(ValueError, match="hourly"):
+        OpenMeteoClient._parse_payload({})
+    with pytest.raises(ValueError, match="empty"):
+        OpenMeteoClient._parse_payload(
+            {
+                "hourly": {
+                    "time": [],
+                    "temperature_2m": [],
+                    "relative_humidity_2m": [],
+                    "wind_speed_10m": [],
+                    "shortwave_radiation": [],
+                    "surface_pressure": [],
+                }
+            }
+        )
+
