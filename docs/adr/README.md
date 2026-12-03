@@ -7,3 +7,4 @@
 | [0003](0003-gray-box-condensation-gate-and-tec-energy.md) | Gray-Box Condensation Gate and TEC Energy Estimator | accepted | 2026-12-03 |
 | [0004](0004-synthetic-baseline-dataset-bootstrap.md) | Synthetic Baseline Dataset Bootstrap for SIL Digital Twin | accepted | 2026-12-03 |
 | [0005](0005-coupled-thermal-optimizer-design.md) | Coupled Thermal Setpoint Optimizer with Vectorized Grid Warm-Start and Powell Refinement | accepted | 2026-12-03 |
+| [0006](0006-kseb-tariff-and-kerala-seasonal-profile.md) | KSEB Tariff Structure and 12-Month Kerala Seasonal Profile Design | accepted | 2026-12-03 |

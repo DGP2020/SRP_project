@@ -1,0 +1,13 @@
+Month,Month_Name,Season,Day,Solar_Hours,Solar_Radiation,Ambient_Temp,Relative_Humidity,Wind_Speed,Absolute_Pressure,Dew_Point_Temp
+1,January,Winter,15,11.6,560.0,27.5,68.0,1.8,101.3,21.067
+2,February,Winter,15,11.8,610.0,28.5,66.0,1.9,101.2,21.531
+3,March,Summer,15,12.1,640.0,30.5,69.0,2.1,101.1,24.168
+4,April,Summer,15,12.3,600.0,31.5,74.0,2.2,101.0,26.302
+5,May,Summer,15,12.5,520.0,30.8,79.0,2.5,100.9,26.735
+6,June,SW Monsoon,15,12.6,340.0,27.4,88.0,3.4,100.8,25.235
+7,July,SW Monsoon,15,12.5,310.0,26.8,90.0,3.6,100.8,25.021
+8,August,SW Monsoon,15,12.3,360.0,27.1,88.0,3.3,100.9,24.940
+9,September,SW Monsoon,15,12.1,440.0,27.8,84.0,2.8,101.0,24.847
+10,October,NE Monsoon,15,11.9,450.0,28.0,83.0,2.3,101.1,24.842
+11,November,NE Monsoon,15,11.7,490.0,27.8,79.0,2.0,101.2,23.823
+12,December,Winter,15,11.5,530.0,27.3,72.0,1.9,101.3,21.809

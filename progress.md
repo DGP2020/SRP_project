@@ -15,7 +15,7 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 | `TICKET-005` | Constrained Water-Energy Setpoint Optimizer | `src/optimizer.py`, `tests/test_optimizer.py`, `docs/adr/0005-coupled-thermal-optimizer-design.md` | DONE | 18/18 new tests passing (147/147 total), 95% `src/optimizer.py` / 96% total coverage; 10-profile mean 84.86 ms (max 167.67 ms < 250 ms) |
 | `TICKET-006` | Live Weather Client & Virtual AWG Plant Simulator (SIL) | `src/weather_client.py`, `src/simulator.py`, `tests/test_simulator.py` | PENDING | Depends on `TICKET-001`, `TICKET-005` |
 | `TICKET-007` | Interactive Digital Twin Command Center (`app.py`) | `app.py` | DEFERRED | Deferred to Frontend Sprint |
-| `TICKET-009` | Economics (KSEB Tariffs) & Kerala Seasonal Simulation | `src/economics.py`, `tests/test_economics.py` | PENDING | Backend economics & 12-month profile |
+| `TICKET-009` | Economics (KSEB Tariffs) & Kerala Seasonal Simulation | `src/economics.py`, `data/processed/kollam_12month_climate.csv`, `tests/test_economics.py`, `docs/adr/0006-kseb-tariff-and-kerala-seasonal-profile.md` | DONE | 27/27 new tests passing (174/174 total), 97% `src/economics.py` / 96% total coverage |
 | `TICKET-008` | End-to-End Integration Test & Latency Benchmark | `tests/test_integration.py` | PENDING | Depends on `TICKET-001`..`TICKET-006`, `TICKET-009` |
 
 ---
@@ -180,3 +180,35 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 - **Handoff Notes for `TICKET-006` & `TICKET-009`:**
   - `TICKET-006` (`src/simulator.py`, `src/weather_client.py`): reuse `ThermalCouplingModel.estimate_thot(tcold, ambient_temp)` and `estimate_th_tec(thot, wind_speed, fouling_offset=..., ambient_temp=...)` in `VirtualAWGPlant` (SIL plant emulator) so plant thermal state matches the optimizer's coupled dynamics; wire `SetpointOptimizer.optimize(packet, fouling_offset=...)` to actuate `recommended_tevp` and `recommended_tcold` in the closed loop and log `ControlSetpoint` via `TwinDatabase.insert_control_action(...)`.
   - `TICKET-009` (`src/economics.py`): use `HybridPredictor.predict_fast(packet, dt_hours=...)` (and optionally `SetpointOptimizer.optimize(packet)` if comparing baseline vs optimized KSEB water cost) over the 12-month Kerala seasonal profile (`SeasonalProfileRow`, `EconomicReport`).
+
+## TICKET-009 Summary (Completed)
+- **Files Created / Modified:**
+  - `src/economics.py` (created; KSEB tariff slab engine, zero-yield safe economic reporter, coupled regime setpoint generator, off-hot-path 12-month Kerala simulation & seasonal comparison)
+  - `data/processed/kollam_12month_climate.csv` (created; 12 monthly rows across `Winter`, `Summer`, `SW Monsoon`, `NE Monsoon` with Magnus-Tetens `Dew_Point_Temp` consistency `< 0.01 C`)
+  - `tests/test_economics.py` (created; 27 unit, boundary, psychrometric, regime, scaling, and seasonal comparison tests)
+  - `docs/adr/0006-kseb-tariff-and-kerala-seasonal-profile.md` (created), `docs/adr/README.md` (updated ADR index)
+  - `progress.md` (updated)
+- **RED Test Output (prior to `src/economics.py` & climate CSV creation):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_economics.py -v` (`BypassSandbox: true`)
+  - Result: `collected 0 items / 1 error` (`ModuleNotFoundError: No module named 'src.economics'`; `1 error in 2.62s`)
+  - Checkpoint commit: `d19ef4e`
+- **GREEN Test Output (after `src/economics.py`, CSV, and ADR implementation):**
+  - Command: `.\.venv\Scripts\pytest.exe -v --cov=src --cov-report=term-missing` (`BypassSandbox: true`)
+  - Result: `174 passed, 14 warnings in 66.76s (0:01:06)` (27 tests in `tests/test_economics.py` + 147 existing regression tests)
+  - Coverage: `src/__init__.py` 100%, `src/benchmark.py` 91%, `src/db.py` 96%, `src/diagnostics.py` 95%, `src/economics.py` 97% (`153 stmts, 5 missed`), `src/ml_engine.py` 96%, `src/optimizer.py` 95%, `src/physics.py` 99%, `src/schemas.py` 100% (`TOTAL: 1076 stmts, 45 missed, 96%`)
+- **Verified Interfaces (`src/economics.py`):**
+  - `KSEBTariffCalculator` (`__slots__`, `TELESCOPIC_THRESHOLD_KWH=250.0`):
+    - `.calculate_energy_charge(monthly_kwh: float, tariff_category: str = "domestic") -> float`
+    - `.get_unit_rate(monthly_kwh: float, tariff_category: str = "domestic") -> float` (supports `"domestic"` telescopic `<= 250 kWh` / non-telescopic `> 250 kWh` and `"commercial"`; monotonically increasing unit rates across brackets; rejects invalid category or negative/non-finite kWh with `ValueError`)
+  - `calculate_economic_report(yield_l, energy_kwh, tariff_category="domestic", monthly_kwh=None, bottled_water_benchmark_inr=20.0, tanker_water_benchmark_inr=0.50, calculator=None) -> EconomicReport` (zero-yield safe: `yield_l == 0.0 -> litres_per_kwh=0.0, cost_per_litre_inr=None, is_cheaper_*=False`)
+  - `compute_regime_setpoints(ambient_temp_c, dew_point_c, wind_speed_m_s, regime="nominal", coupling_model=None) -> tuple[float, float, float, float]` (ambient/dewpoint-conditioned setpoints for `"conservative"`, `"nominal"`, `"high_cooling"` coupled via `ThermalCouplingModel`)
+  - `run_kerala_seasonal_simulation(predictor, climate_csv_path="data/processed/kollam_12month_climate.csv", tariff_category="domestic", regime="nominal", operating_hours_per_day=24.0, coupling_model=None, calculator=None) -> list[SeasonalProfileRow]`
+  - `summarize_seasonal_comparison(rows: Sequence[SeasonalProfileRow]) -> dict[str, Any]`
+- **Observed 12-Month Kollam Simulation Summary (`nominal`, `domestic`, `24.0 h/day`, real `HybridPredictor`):**
+  - Peak Summer month: `April` (`31.5 C`, `17.13 L/day`, `1.464 L/kWh`, `5.19 INR/L`)
+  - Summer mean (`Mar–May`): `16.29 L/day`, `1.395 L/kWh`, `5.39 INR/L`
+  - SW Monsoon mean (`Jun–Sep`): `14.85 L/day`, `1.439 L/kWh` (`+3.16%` efficiency advantage), `5.04 INR/L` (`6.45%` lower cost than Summer; June best at `1.497 L/kWh`, `4.84 INR/L`)
+  - Annual total: `5,310.52 L/yr`, `4,103.07 kWh/yr`, `ood_months: []` (0/12 OOD months)
+- **Handoff Notes for `TICKET-006` & `TICKET-008`:**
+  - `TICKET-006` (`src/weather_client.py`, `src/simulator.py`): implement `OpenMeteoWeatherClient` (lazy `httpx` import, graceful fallback/mockable HTTP) and `VirtualAWGPlant` explicitly documented as a Software-in-the-Loop (SIL) Virtual AWG Plant Emulator reusing `ThermalCouplingModel`; keep per-tick loop fast (`< 350 ms/tick` end-to-end).
+  - `TICKET-008` (`tests/test_integration.py`): wire full E2E closed-loop test across `VirtualAWGPlant` + `HybridPredictor` + `DiagnosticsEngine` + `SetpointOptimizer` + `TwinDatabase` + `calculate_economic_report` / `run_kerala_seasonal_simulation`, and benchmark end-to-end tick latency (`< 350 ms/tick`).
