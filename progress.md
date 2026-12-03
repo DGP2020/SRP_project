@@ -11,7 +11,7 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 | `TICKET-001` | Project Scaffolding, Schemas, SQLite WAL & ADRs | `pyproject.toml`, `.gitignore`, `src/schemas.py`, `src/db.py`, `docs/adr/` | DONE | 40/40 tests passing, 97% coverage |
 | `TICKET-002` | Psychrometric Physics & TEC Energy Estimator | `src/physics.py`, `tests/test_physics.py`, `docs/adr/0003-gray-box-condensation-gate-and-tec-energy.md` | DONE | 57/57 physics tests passing (97/97 total), 99% module / 98% total coverage |
 | `TICKET-003` | XGBoost Model Wrapper & Live SHAP Attribution | `scripts/generate_synthetic_awg_data.py`, `src/ml_engine.py`, `src/benchmark.py`, `tests/test_ml_engine.py`, `tests/test_benchmark.py`, `docs/adr/0004-synthetic-baseline-dataset-bootstrap.md` | DONE | 7/7 new tests passing (104/104 total), 96% `src/ml_engine.py` / 96% total coverage; `predict()`+SHAP p50=8.94 ms |
-| `TICKET-004` | Dual-Layer Anomaly Detection & Predictive Maintenance | `src/diagnostics.py`, `tests/test_diagnostics.py` | PENDING | Depends on `TICKET-002`, `TICKET-003` |
+| `TICKET-004` | Dual-Layer Anomaly Detection & Predictive Maintenance | `src/diagnostics.py`, `tests/test_diagnostics.py` | DONE | 25/25 new tests passing (129/129 total), 95% `src/diagnostics.py` / 96% total coverage |
 | `TICKET-005` | Constrained Water-Energy Setpoint Optimizer | `src/optimizer.py`, `tests/test_optimizer.py` | PENDING | Depends on `TICKET-002`, `TICKET-003` |
 | `TICKET-006` | Live Weather Client & Virtual AWG Plant Simulator (SIL) | `src/weather_client.py`, `src/simulator.py`, `tests/test_simulator.py` | PENDING | Depends on `TICKET-001`, `TICKET-005` |
 | `TICKET-007` | Interactive Digital Twin Command Center (`app.py`) | `app.py` | DEFERRED | Deferred to Frontend Sprint |
@@ -125,3 +125,32 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
   - `TICKET-004` (`src/diagnostics.py`): consume `TwinPrediction.predicted_yield_l` from `HybridPredictor.predict_fast(packet)` or `.predict(packet)` to compute residual `e_t = actual_yield_l - predicted_yield_l`.
   - `TICKET-005` (`src/optimizer.py`): call `HybridPredictor.predict_raw_batch(X)` (never `predict(..., include_shap=True)`) inside the SciPy objective loop, then apply `src.physics.apply_condensation_gate` and `estimate_tec_energy_kwh` to stay well under the `< 250 ms` solver budget.
   - `TICKET-009` (`src/economics.py`): instantiate `HybridPredictor("models/xgb_water_yield.json", "models/scaler_metadata.json")` and call `predict_fast(packet, dt_hours=...)` across the 12-month Kerala climate profile.
+
+## TICKET-004 Summary (Completed)
+- **Files Created / Modified:**
+  - `src/diagnostics.py` (created; pure stdlib `collections`, `dataclasses`, `datetime`, `math` + `src.schemas`, `__slots__` hot-path objects)
+  - `tests/test_diagnostics.py` (created; 25 unit & behavioral tests)
+  - `progress.md` (updated)
+- **RED Test Output (prior to `src/diagnostics.py` implementation):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_diagnostics.py -v` (`BypassSandbox: true`)
+  - Result: `collected 0 items / 1 error` (`ModuleNotFoundError: No module named 'src.diagnostics'`; `1 error in 0.53s`)
+  - Checkpoint commit: `a3d0770`
+- **GREEN Test Output (after `src/diagnostics.py` implementation & refactor):**
+  - Command: `.\.venv\Scripts\pytest.exe -v --cov=src --cov-report=term-missing` (`BypassSandbox: true`)
+  - Result: `129 passed, 14 warnings in 64.16s (0:01:04)` (25 tests in `tests/test_diagnostics.py` + 104 existing regression tests)
+  - Coverage: `src/__init__.py` 100%, `src/benchmark.py` 91%, `src/db.py` 96%, `src/diagnostics.py` 95% (`188 stmts, 10 missed`), `src/ml_engine.py` 96%, `src/physics.py` 99%, `src/schemas.py` 100% (`TOTAL: 743 stmts, 31 missed, 96%`)
+- **Verified Interfaces (`src/diagnostics.py`):**
+  - `AnomalyCheckResult` (`@dataclass(frozen=True, slots=True)`): `residual_error`, `z_score`, `is_anomaly`, `anomaly_reason`
+  - `MaintenanceStatus` (`@dataclass(frozen=True, slots=True)`): `r_th`, `r_th_ema`, `r_th_slope`, `health_index`, `rul_hours_estimate`, `maintenance_alert`
+  - `ResidualAnomalyDetector(window_size=30, z_threshold=3.0, thermal_runaway_c=75.0, min_baseline_samples=5, min_std=1e-4)`:
+    - `.update(packet: TelemetryPacket, prediction: TwinPrediction) -> AnomalyCheckResult` (O(1) running mean/variance over `deque(maxlen=window_size)`, prior-baseline z-score to prevent outlier masking, safe `actual_yield_l is None -> 0.0`, thermal runaway `Th_TEC > 75.0`, sub-dewpoint margin lost `Tevp >= Dew_Point_Temp` while machine active)
+    - `.reset() -> None`
+  - `PredictiveMaintenanceTracker(alpha=0.2, r_th_baseline=None, r_th_critical=None, slope_window=15, max_rul_hours=10_000.0)`:
+    - `.update(packet: TelemetryPacket, dt_hours: float | None = None) -> MaintenanceStatus` (computes `R_th = (Th_TEC - Ambient_Temp) / max(Thot - Tcold, 1.0)`, EMA smoothing, `health_index` in `[0.0, 100.0]`, OLS slope over `slope_window`, finite bounded RUL hours, `maintenance_alert = (health_index < 30.0) or (rul_hours_estimate < 24.0)`)
+    - `.reset() -> None`
+  - `DiagnosticsEngine(anomaly_detector=None, maintenance_tracker=None)`:
+    - `.evaluate(packet: TelemetryPacket, prediction: TwinPrediction, dt_hours: float | None = None) -> DiagnosticReport` (surfaces OOD warning in `anomaly_reason` when `prediction.is_ood` is True)
+    - `.reset() -> None`
+- **Handoff Notes for `TICKET-005` & `TICKET-006`/`TICKET-008`:**
+  - `TICKET-005` (`src/optimizer.py`): use `HybridPredictor.predict_raw_batch(X)` (never `predict(..., include_shap=True)`) inside SciPy optimization, apply `src.physics.apply_condensation_gate` and `estimate_tec_energy_kwh`, and return `ControlSetpoint` well under `< 250 ms`.
+  - `TICKET-006` / `TICKET-008`: wire `DiagnosticsEngine.evaluate(packet, prediction)` into the SIL closed-loop tick and persist the returned `DiagnosticReport` via `TwinDatabase.insert_diagnostics(...)`.
