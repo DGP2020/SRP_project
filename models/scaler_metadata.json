@@ -1,0 +1,78 @@
+{
+  "feature_order": [
+    "Month",
+    "Day",
+    "Solar_Hours",
+    "Solar_Radiation",
+    "Tevp",
+    "Thot",
+    "Tcold",
+    "Th_TEC",
+    "Ambient_Temp",
+    "Relative_Humidity",
+    "Wind_Speed",
+    "Absolute_Pressure",
+    "Dew_Point_Temp"
+  ],
+  "feature_bounds": {
+    "Month": {
+      "min": 1.0,
+      "max": 12.0
+    },
+    "Day": {
+      "min": 1.0,
+      "max": 28.0
+    },
+    "Solar_Hours": {
+      "min": 6.0370001792907715,
+      "max": 17.999000549316406
+    },
+    "Solar_Radiation": {
+      "min": 0.0,
+      "max": 718.0170288085938
+    },
+    "Tevp": {
+      "min": 4.864999771118164,
+      "max": 31.62700080871582
+    },
+    "Thot": {
+      "min": 42.0,
+      "max": 76.62300109863281
+    },
+    "Tcold": {
+      "min": 1.4049999713897705,
+      "max": 30.969999313354492
+    },
+    "Th_TEC": {
+      "min": 34.0,
+      "max": 57.93199920654297
+    },
+    "Ambient_Temp": {
+      "min": 22.886999130249023,
+      "max": 36.45800018310547
+    },
+    "Relative_Humidity": {
+      "min": 51.14099884033203,
+      "max": 98.0
+    },
+    "Wind_Speed": {
+      "min": 0.20000000298023224,
+      "max": 5.132999897003174
+    },
+    "Absolute_Pressure": {
+      "min": 99.56379699707031,
+      "max": 102.2343978881836
+    },
+    "Dew_Point_Temp": {
+      "min": 15.635000228881836,
+      "max": 31.89299964904785
+    }
+  },
+  "conformal_q90": 0.0631091834544182,
+  "mae": 0.024413575286690394,
+  "rmse": 0.03781398339512665,
+  "r2": 0.9822806897432145,
+  "n_train": 900,
+  "n_cal": 300,
+  "n_test": 300
+}

@@ -1,0 +1,122 @@
+{
+  "dataset_rows": 1500,
+  "n_months": 12,
+  "kfold_cv": {
+    "n_splits": 5,
+    "models": {
+      "Ridge": {
+        "mae": 0.045251908119996395,
+        "rmse": 0.06268241006880915,
+        "r2": 0.9508467412616427
+      },
+      "RandomForestRegressor": {
+        "mae": 0.028803842658415624,
+        "rmse": 0.044021477861799774,
+        "r2": 0.9757567868488927
+      },
+      "HistGradientBoostingRegressor": {
+        "mae": 0.024371534806910847,
+        "rmse": 0.037914273409879455,
+        "r2": 0.9820168230192956
+      },
+      "XGBRegressor": {
+        "mae": 0.025125582832987745,
+        "rmse": 0.03679455762381756,
+        "r2": 0.9830633265198149
+      }
+    }
+  },
+  "group_kfold_by_month": {
+    "n_splits": 5,
+    "models": {
+      "Ridge": {
+        "mae": 0.04603979093393961,
+        "rmse": 0.06439904889824473,
+        "r2": 0.9481176248116644
+      },
+      "RandomForestRegressor": {
+        "mae": 0.03158371028627016,
+        "rmse": 0.046219514490164135,
+        "r2": 0.9732753699758389
+      },
+      "HistGradientBoostingRegressor": {
+        "mae": 0.026953359512886806,
+        "rmse": 0.041487722912226355,
+        "r2": 0.9784672181281167
+      },
+      "XGBRegressor": {
+        "mae": 0.026489987737386006,
+        "rmse": 0.039044251905873975,
+        "r2": 0.9809289258189473
+      }
+    }
+  },
+  "hybrid_vs_raw_xgboost": {
+    "raw_xgb_test_rmse": 0.03909573250799849,
+    "hybrid_xgb_test_rmse": 0.03781398339512665,
+    "raw_xgb_test_mae": 0.026106994531723302,
+    "hybrid_xgb_test_mae": 0.024413575286690394,
+    "rmse_improvement": 0.0012817491128718425,
+    "above_dewpoint_violations_raw": 35,
+    "above_dewpoint_violations_hybrid": 0
+  },
+  "conformal_prediction": {
+    "target_coverage": 0.9,
+    "conformal_q90": 0.0631091834544182,
+    "empirical_coverage": 0.93
+  },
+  "global_shap_ranking": [
+    {
+      "feature": "Tevp",
+      "mean_abs_shap": 0.15715097685315413
+    },
+    {
+      "feature": "Dew_Point_Temp",
+      "mean_abs_shap": 0.11705756557154624
+    },
+    {
+      "feature": "Tcold",
+      "mean_abs_shap": 0.04947308614840343
+    },
+    {
+      "feature": "Relative_Humidity",
+      "mean_abs_shap": 0.014694853807025841
+    },
+    {
+      "feature": "Ambient_Temp",
+      "mean_abs_shap": 0.012483028862601107
+    },
+    {
+      "feature": "Solar_Radiation",
+      "mean_abs_shap": 0.0117255811178984
+    },
+    {
+      "feature": "Wind_Speed",
+      "mean_abs_shap": 0.0077743348163251845
+    },
+    {
+      "feature": "Th_TEC",
+      "mean_abs_shap": 0.00405658877534961
+    },
+    {
+      "feature": "Thot",
+      "mean_abs_shap": 0.0022604104934604644
+    },
+    {
+      "feature": "Solar_Hours",
+      "mean_abs_shap": 0.0019260567160502735
+    },
+    {
+      "feature": "Absolute_Pressure",
+      "mean_abs_shap": 0.0011106044607549848
+    },
+    {
+      "feature": "Month",
+      "mean_abs_shap": 0.0005050560886002131
+    },
+    {
+      "feature": "Day",
+      "mean_abs_shap": 0.0004144767827498678
+    }
+  ]
+}

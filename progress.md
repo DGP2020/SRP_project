@@ -10,7 +10,7 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 |--------|-------|-----------------|--------|-------|
 | `TICKET-001` | Project Scaffolding, Schemas, SQLite WAL & ADRs | `pyproject.toml`, `.gitignore`, `src/schemas.py`, `src/db.py`, `docs/adr/` | DONE | 40/40 tests passing, 97% coverage |
 | `TICKET-002` | Psychrometric Physics & TEC Energy Estimator | `src/physics.py`, `tests/test_physics.py`, `docs/adr/0003-gray-box-condensation-gate-and-tec-energy.md` | DONE | 57/57 physics tests passing (97/97 total), 99% module / 98% total coverage |
-| `TICKET-003` | XGBoost Model Wrapper & Live SHAP Attribution | `src/ml_engine.py`, `tests/test_ml_engine.py` | PENDING | Depends on `TICKET-001`, `TICKET-002` |
+| `TICKET-003` | XGBoost Model Wrapper & Live SHAP Attribution | `scripts/generate_synthetic_awg_data.py`, `src/ml_engine.py`, `src/benchmark.py`, `tests/test_ml_engine.py`, `tests/test_benchmark.py`, `docs/adr/0004-synthetic-baseline-dataset-bootstrap.md` | DONE | 7/7 new tests passing (104/104 total), 96% `src/ml_engine.py` / 96% total coverage; `predict()`+SHAP p50=8.94 ms |
 | `TICKET-004` | Dual-Layer Anomaly Detection & Predictive Maintenance | `src/diagnostics.py`, `tests/test_diagnostics.py` | PENDING | Depends on `TICKET-002`, `TICKET-003` |
 | `TICKET-005` | Constrained Water-Energy Setpoint Optimizer | `src/optimizer.py`, `tests/test_optimizer.py` | PENDING | Depends on `TICKET-002`, `TICKET-003` |
 | `TICKET-006` | Live Weather Client & Virtual AWG Plant Simulator (SIL) | `src/weather_client.py`, `src/simulator.py`, `tests/test_simulator.py` | PENDING | Depends on `TICKET-001`, `TICKET-005` |
@@ -91,3 +91,37 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 - Import `apply_condensation_gate`, `calc_psychrometric_max_yield_l`, `estimate_tec_power_kw`, `estimate_tec_energy_kwh`, and `calc_specific_energy_kwh_per_l` from `src.physics` inside `src/ml_engine.py` to populate `TwinPrediction`.
 - Keep heavy ML imports (`xgboost`, `shap`, `shap.TreeExplainer`) lazy-loaded inside `src/ml_engine.py` per ADR-0002 so `predict()` + live SHAP stays `< 50 ms` on the hot path.
 - Remember Phase 1 `phase1/AWG_Dataset.csv` uses multi-line CSV headers and `Absolute pressure (mm of Hg)` (e.g. `761.3`); convert `mmHg * 0.1333223684 -> kPa` before passing into `TelemetryPacket` / `src.physics` functions.
+
+## TICKET-003 Summary (Completed)
+- **Files Created / Modified:**
+  - `scripts/__init__.py`, `scripts/generate_synthetic_awg_data.py` (created)
+  - `src/ml_engine.py`, `src/benchmark.py` (created)
+  - `tests/test_ml_engine.py`, `tests/test_benchmark.py` (created)
+  - `docs/adr/0004-synthetic-baseline-dataset-bootstrap.md` (created), `docs/adr/README.md` (updated ADR index)
+  - Generated baseline artifacts: `data/raw/awg_historical.csv` (1,500 rows, 12.0% above-dewpoint zero-yield rows), `data/processed/test_stream.parquet` (200 sequential hourly rows), `models/xgb_water_yield.json`, `models/scaler_metadata.json`, `models/benchmark_report.json`
+- **RED Test Output (prior to `scripts/` & `src/` implementation):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_ml_engine.py tests/test_benchmark.py -v` (`BypassSandbox: true`)
+  - Result: `collected 0 items / 2 errors` (`ModuleNotFoundError: No module named 'scripts.generate_synthetic_awg_data'`; `2 errors in 22.22s`)
+  - Checkpoint commit: `04e7e1b`
+- **GREEN Test Output (after `scripts/` & `src/` implementation):**
+  - Command: `.\.venv\Scripts\pytest.exe -v --cov=src --cov-report=term-missing` (`BypassSandbox: true`)
+  - Result: `104 passed, 14 warnings in 61.60s`
+  - Coverage: `src/__init__.py` 100%, `src/benchmark.py` 91%, `src/db.py` 96%, `src/ml_engine.py` 96%, `src/physics.py` 99%, `src/schemas.py` 100% (`TOTAL: 555 stmts, 21 missed, 96%`)
+- **Verified `HybridPredictor` & Training Signatures (`src/ml_engine.py`):**
+  - `normalize_dataframe_columns(df: pd.DataFrame, target_col: str | None = "Actual_Yield_L") -> pd.DataFrame`
+  - `train_and_save_model(csv_path: Path | str, out_dir: Path | str, target_col: str = "Actual_Yield_L", random_state: int = 42) -> dict[str, Any]`
+  - `HybridPredictor(model_path: Path | str, metadata_path: Path | str)` (`__slots__`, lazy `_booster` and `_explainer`):
+    - `.is_ood(packet: TelemetryPacket) -> bool`
+    - `.predict_raw_batch(X: np.ndarray) -> np.ndarray` (float64 `(N,)` via `booster.inplace_predict(float32)`)
+    - `.predict_fast(packet: TelemetryPacket, dt_hours: float = 1.0) -> TwinPrediction` (does NOT load `_explainer`; `shap_top_features == {}`)
+    - `.predict(packet: TelemetryPacket, include_shap: bool = True, dt_hours: float = 1.0) -> TwinPrediction` (top-5 SHAP contributions when `include_shap=True`)
+- **Off-Hot-Path Benchmark & Latency Measurements (synthetic baseline `data/raw/awg_historical.csv`, `n=1500`):**
+  - Held-out test metrics (`n_train=900, n_cal=300, n_test=300`): `MAE=0.02441 L`, `RMSE=0.03781 L`, `R2=0.98228`, `conformal_q90=0.06311 L` (empirical 90% coverage: `0.930`)
+  - Hybrid Physics+XGBoost vs Raw XGBoost (`n_test=300`): Hybrid RMSE `0.03781` vs Raw RMSE `0.03910`; above-dewpoint (`Tevp >= Dew_Point_Temp`) violations reduced from `35` (Raw) to `0` (Hybrid)
+  - 5-Fold CV (`XGBRegressor`): `MAE=0.02513`, `RMSE=0.03679`, `R2=0.98306` (outperformed `Ridge` RMSE `0.06268`, `RandomForestRegressor` RMSE `0.04402`, `HistGradientBoostingRegressor` RMSE `0.03791`)
+  - `GroupKFold(n_splits=5)` by `Month` (`XGBRegressor`): `MAE=0.02649`, `RMSE=0.03904`, `R2=0.98093`
+  - Post-warmup CPU single-row latency (50 iterations): `predict_fast` `p50=2.181 ms` (`p95=3.351 ms`); `predict(include_shap=True)` `p50=8.941 ms` (`p95=10.985 ms`, well under `< 50 ms` budget)
+- **Handoff Notes for `TICKET-004`, `TICKET-005`, `TICKET-009`:**
+  - `TICKET-004` (`src/diagnostics.py`): consume `TwinPrediction.predicted_yield_l` from `HybridPredictor.predict_fast(packet)` or `.predict(packet)` to compute residual `e_t = actual_yield_l - predicted_yield_l`.
+  - `TICKET-005` (`src/optimizer.py`): call `HybridPredictor.predict_raw_batch(X)` (never `predict(..., include_shap=True)`) inside the SciPy objective loop, then apply `src.physics.apply_condensation_gate` and `estimate_tec_energy_kwh` to stay well under the `< 250 ms` solver budget.
+  - `TICKET-009` (`src/economics.py`): instantiate `HybridPredictor("models/xgb_water_yield.json", "models/scaler_metadata.json")` and call `predict_fast(packet, dt_hours=...)` across the 12-month Kerala climate profile.
