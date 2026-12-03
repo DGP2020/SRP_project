@@ -48,3 +48,7 @@ We implement `src/optimizer.py` with two coupled components:
 
 ### Risks
 - **Powell line-search evaluation count spikes on flat plateaus**: Mitigated by starting from the vectorized grid optimum, setting coarse tolerances (`xtol=0.25, ftol=1e-3, maxiter=30`), and verifying `< 250 ms` solve times across 10 diverse weather profiles in `tests/test_optimizer.py`.
+
+## Amendment (TICKET-008 Empirical Optimization)
+- **Observation**: Closed-loop E2E profiling in `TICKET-008` revealed that `xgboost.Booster.inplace_predict` on Windows incurs ~10–27 ms fixed C++/Python dispatch overhead even for a single `(1, 13)` row, whereas a batched `(100, 13)` `inplace_predict` call completes in ~15 ms. Consequently, 15–60 sequential 1-row SciPy `Powell`/`Nelder-Mead` callbacks caused closed-loop optimization ticks to spike to 766–860 ms p95.
+- **Update**: Replaced the sequential 1-row SciPy loop in `SetpointOptimizer.optimize` with a 3-stage vectorized coarse (`14x14`) → fine (`9x9`) → micro (`9x9`, ~0.09 °C resolution) batch grid refinement (4 total `predict_raw_batch` calls including baseline `predict_fast`), reducing full optimization loop latency to `< 25 ms` p95 (`< 350 ms/tick` E2E budget).

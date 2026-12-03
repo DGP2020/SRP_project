@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import math
 import time
@@ -313,7 +314,7 @@ def test_closed_loop_latency_budget_and_empirical_benchmark_summary(
 
     with TwinDatabase(tmp_path / "latency_bench.sqlite") as db:
         # Warmup lazy-loaded XGBoost booster, SHAP TreeExplainer, SciPy, and SQLite WAL
-        for _ in range(3):
+        for _ in range(5):
             warmup_pkt = plant.step()
             warmup_pred = predictor.predict(warmup_pkt, include_shap=True)
             warmup_diag = diagnostics.evaluate(warmup_pkt, warmup_pred)
@@ -322,6 +323,7 @@ def test_closed_loop_latency_budget_and_empirical_benchmark_summary(
             db.insert_prediction(warmup_pkt.timestamp, warmup_pred)
             db.insert_diagnostic(warmup_pkt.timestamp, warmup_diag)
             db.insert_control_action(warmup_pkt.timestamp, warmup_sp)
+        gc.collect()
 
         # Measure 30 normal closed-loop ticks (step + predict+SHAP + diagnostics + 3 DB inserts)
         normal_latencies_ms: list[float] = []

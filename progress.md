@@ -16,7 +16,7 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 | `TICKET-006` | Live Weather Client & Virtual AWG Plant Simulator (SIL) | `src/weather_client.py`, `src/simulator.py`, `data/processed/open_meteo_cache.json`, `tests/test_weather_and_simulator.py` | DONE | 16/16 new tests passing (190/190 total), 96% `src/weather_client.py` / 95% `src/simulator.py` / 96% total coverage |
 | `TICKET-007` | Interactive Digital Twin Command Center (`app.py`) | `app.py` | DEFERRED | Deferred to Frontend Sprint |
 | `TICKET-009` | Economics (KSEB Tariffs) & Kerala Seasonal Simulation | `src/economics.py`, `data/processed/kollam_12month_climate.csv`, `tests/test_economics.py`, `docs/adr/0006-kseb-tariff-and-kerala-seasonal-profile.md` | DONE | 27/27 new tests passing (174/174 total), 97% `src/economics.py` / 96% total coverage |
-| `TICKET-008` | End-to-End Integration Test & Latency Benchmark | `tests/test_integration.py` | PENDING | Depends on `TICKET-001`..`TICKET-006`, `TICKET-009` |
+| `TICKET-008` | End-to-End Integration Test & Latency Benchmark | `tests/test_integration.py`, `docs/tdd/backend-sprint.tdd.md`, `src/optimizer.py` (perf fix) | DONE | 4/4 E2E tests passing (194/194 total), 96% total coverage; normal tick p95=7.15 ms, full opt tick p95=18.25 ms (< 350 ms) |
 
 ---
 
@@ -245,3 +245,35 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
   - Wire `VirtualAWGPlant` + `HybridPredictor` + `DiagnosticsEngine` + `SetpointOptimizer` + `TwinDatabase` + `calculate_economic_report` / `run_kerala_seasonal_simulation` inside `tests/test_integration.py`.
   - Use `plant.fouling_offset` when calling `optimizer.optimize(packet, fouling_offset=plant.fouling_offset)` during closed-loop heatsink fouling recovery scenarios, and call `plant.apply_setpoint(setpoint)` / `plant.clean_heatsink()` for actuation and maintenance verification.
   - Benchmark full per-tick closed-loop latency (`step()` -> `predict()` -> `evaluate()` -> `optimize()` -> `apply_setpoint()` -> DB inserts) against the `< 350 ms/tick` target.
+
+## TICKET-008 Summary (Completed)
+- **Files Created / Modified:**
+  - `tests/test_integration.py` (created; 4 full-system E2E integration & latency benchmark tests)
+  - `src/optimizer.py` (performance fix: replaced 15–60 sequential 1-row `inplace_predict` SciPy callbacks with 3-stage vectorized coarse `14x14` -> fine `9x9` -> micro `9x9` batch grid refinement, 4 total `predict_raw_batch` calls including baseline `predict_fast`)
+  - `docs/adr/0005-coupled-thermal-optimizer-design.md` (added `TICKET-008` Empirical Optimization amendment)
+  - `docs/tdd/backend-sprint.tdd.md` (created; comprehensive TDD Evidence Report per `/tdd-workflow` Step 8)
+  - `progress.md` (updated)
+- **RED Test Output (prior to `src/optimizer.py` batch-grid latency fix):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_integration.py -v` (`BypassSandbox: true`)
+  - Result: `1 failed, 3 passed, 14 warnings in 192.93s` (`AssertionError: Normal loop p95=720.00 ms exceeded 350 ms budget` and prior run `Optimization loop p95=860.14 ms exceeded 350 ms budget`)
+  - Checkpoint commit: `3e7752f`
+- **GREEN Test Output (after `src/optimizer.py` vectorized refinement fix):**
+  - Standalone E2E command: `.\.venv\Scripts\pytest.exe tests/test_integration.py -v -s` (`BypassSandbox: true`) -> `4 passed, 14 warnings in 12.58s`
+  - Full Regression + Coverage command: `.\.venv\Scripts\pytest.exe -v --cov=src --cov-report=term-missing` (`BypassSandbox: true`) -> `194 passed, 14 warnings in 40.36s`
+  - Coverage: `src/__init__.py` 100%, `src/benchmark.py` 91%, `src/db.py` 96%, `src/diagnostics.py` 95%, `src/economics.py` 97%, `src/ml_engine.py` 96%, `src/optimizer.py` 98% (`160 stmts, 4 missed`), `src/physics.py` 99%, `src/schemas.py` 100%, `src/simulator.py` 95%, `src/weather_client.py` 96% (`TOTAL: 1320 stmts, 52 missed, 96%`)
+- **Empirical Benchmark Summary (dynamically computed in `tests/test_integration.py -v -s`):**
+  - Normal closed-loop tick latency (`n=30`, `step` + `predict(include_shap=True)` + `diagnostics.evaluate` + 3 SQLite WAL inserts): `p50 = 6.19 ms`, `p95 = 7.15 ms` (`< 350 ms/tick`)
+  - Full optimization closed-loop tick latency (`n=15`, + `SetpointOptimizer.optimize` + `apply_setpoint` + control WAL insert): `p50 = 16.67 ms`, `p95 = 18.25 ms` (`< 350 ms/tick`)
+  - Held-out test split (`n=300`, `data/raw/awg_historical.csv`): Hybrid Physics+XGBoost RMSE = `0.03781 L` vs Raw XGBoost RMSE = `0.03910 L` (`0` vs `35` above-dewpoint physical violations)
+  - Sequential test stream (`n=200`, `data/processed/test_stream.parquet`): Hybrid Physics+XGBoost RMSE = `0.03657 L` vs Raw XGBoost RMSE = `0.03679 L`
+  - Optimizer `kWh/L` reduction (`n=20` condensing stream rows): `26.21%` mean savings (`0.2467 kWh/L` average reduction)
+
+## Frontend Sprint (`TICKET-007`) Handoff Notes
+- **Environment & Installation:** Install UI extras if not already installed (`python -m uv pip install --python .venv\Scripts\python.exe -e ".[ui]"` for `streamlit`, `plotly`).
+- **Module Wiring for `app.py`:**
+  1. **Plant & Weather Source:** Instantiate `OpenMeteoClient(cache_path="data/processed/open_meteo_cache.json")` (`fetch_hourly_forecast()` falls back automatically offline) and `VirtualAWGPlant(stream_path="data/processed/test_stream.parquet", ...)` (or `weather_records=...`), clearly labeling all UI telemetry as Software-in-the-Loop (SIL) Virtual AWG Plant emulation.
+  2. **Inference & Explainability:** Load `HybridPredictor("models/xgb_water_yield.json", "models/scaler_metadata.json")` once via `@st.cache_resource` and call `.predict(packet, include_shap=True)` (`shap_top_features` top-5 bar chart).
+  3. **Diagnostics & Maintenance:** Maintain `DiagnosticsEngine()` in `st.session_state`; call `.evaluate(packet, prediction)` for `is_anomaly`, `anomaly_reason`, `health_index`, `rul_hours_estimate`, and `maintenance_alert`; wire a "Clean Heatsink" button to `plant.clean_heatsink()` + `diagnostics.reset()`.
+  4. **Closed-Loop Auto-Optimizer:** Cache `SetpointOptimizer(predictor, thermal_limit_c=65.0)` alongside `predictor`; when Auto-Control is enabled, call `optimizer.optimize(packet, fouling_offset=plant.fouling_offset)` and `plant.apply_setpoint(setpoint)`.
+  5. **SQLite WAL Persistence:** Persist ticks with `TwinDatabase("data/processed/twin_state.db", max_rows=5000)` (`insert_telemetry`, `insert_prediction`, `insert_diagnostic`, `insert_control_action`, and `fetch_*` for rolling charts).
+  6. **Economics & Seasonal View:** Render KSEB `INR/L` feasibility via `calculate_economic_report(...)` (`domestic` / `commercial`) and cache the off-hot-path 12-month Kollam simulation (`run_kerala_seasonal_simulation` + `summarize_seasonal_comparison`) via `@st.cache_data`.

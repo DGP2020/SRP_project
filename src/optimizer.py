@@ -1,8 +1,8 @@
 """Constrained water-energy setpoint optimizer with coupled TEC thermal dynamics.
 
-Uses a vectorized coarse grid warm-start over (Tevp, Tcold) followed by fast
-SciPy Powell local refinement with zero SHAP or DataFrame overhead inside the
-objective loop, keeping per-tick optimization well within the < 250 ms budget.
+Uses a three-stage vectorized coarse-to-fine-to-micro grid refinement over (Tevp, Tcold)
+with batched XGBoost inference and zero SHAP or DataFrame overhead, keeping per-tick
+optimization well within the < 250 ms budget.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ import time
 from typing import NamedTuple
 
 import numpy as np
-from scipy.optimize import minimize
 
 from src.ml_engine import HybridPredictor
 from src.physics import (
@@ -208,37 +207,9 @@ class SetpointOptimizer:
             and th_tec <= self.thermal_limit_c + 1e-9
         )
 
-    def _evaluate_single(
+    def _evaluate_grid_pairs(
         self,
-        x_buf: np.ndarray,
-        tevp: float,
-        tcold: float,
-        ambient_temp: float,
-        wind_speed: float,
-        dew_point: float,
-        dt_hours: float,
-        fouling_offset: float,
-    ) -> _Candidate:
-        """Evaluate a single (Tevp, Tcold) point in-place with zero heap allocation."""
-        thot, th_tec = self._coupled_temps(tcold, ambient_temp, wind_speed, fouling_offset)
-        x_buf[0, _TEVP_IDX] = tevp
-        x_buf[0, _TCOLD_IDX] = tcold
-        x_buf[0, _THOT_IDX] = thot
-        x_buf[0, _TH_TEC_IDX] = th_tec
-        raw_yield = float(self.predictor.predict_raw_batch(x_buf)[0]) * dt_hours
-        return self._score_candidate(
-            tevp=tevp,
-            tcold=tcold,
-            thot=thot,
-            th_tec=th_tec,
-            raw_yield_l=raw_yield,
-            ambient_temp=ambient_temp,
-            dew_point=dew_point,
-            dt_hours=dt_hours,
-        )
-
-    def _warm_start_grid(
-        self,
+        pairs: list[tuple[float, float]],
         base_features: np.ndarray,
         tevp_max: float,
         ambient_temp: float,
@@ -247,10 +218,7 @@ class SetpointOptimizer:
         dt_hours: float,
         fouling_offset: float,
     ) -> tuple[_Candidate | None, _Candidate]:
-        """Evaluate vectorized coarse grid in one predict_raw_batch call."""
-        axis = np.linspace(0.0, tevp_max, self.grid_size, dtype=np.float64)
-        pairs = [(float(tevp), float(tcold)) for tevp in axis for tcold in axis if tcold <= tevp]
-
+        """Evaluate candidate (Tevp, Tcold) pairs in a single vectorized predict_raw_batch call."""
         n_pts = len(pairs)
         X_grid = np.repeat(base_features.reshape(1, -1), n_pts, axis=0)
         thot_vals = np.empty(n_pts, dtype=np.float64)
@@ -289,6 +257,114 @@ class SetpointOptimizer:
 
         assert best_penalized is not None
         return best_feasible, best_penalized
+
+    def _refine_local_grid(
+        self,
+        best_feasible: _Candidate | None,
+        best_penalized: _Candidate,
+        half_span: float,
+        grid_n: int,
+        base_features: np.ndarray,
+        tevp_max: float,
+        ambient_temp: float,
+        wind_speed: float,
+        dew_point: float,
+        dt_hours: float,
+        fouling_offset: float,
+    ) -> tuple[_Candidate | None, _Candidate]:
+        """Evaluate a local vectorized grid around the current best candidate."""
+        center = best_feasible if best_feasible is not None else best_penalized
+        tevp_lo = max(0.0, center.tevp - half_span)
+        tevp_hi = min(tevp_max, center.tevp + half_span)
+        tcold_lo = max(0.0, center.tcold - half_span)
+        tcold_hi = min(tevp_max, center.tcold + half_span)
+
+        tevp_axis = np.linspace(tevp_lo, tevp_hi, grid_n, dtype=np.float64)
+        tcold_axis = np.linspace(tcold_lo, tcold_hi, grid_n, dtype=np.float64)
+        local_pairs = [
+            (float(tevp), float(tcold))
+            for tevp in tevp_axis
+            for tcold in tcold_axis
+            if tcold <= tevp
+        ]
+        if not local_pairs:
+            return best_feasible, best_penalized
+
+        local_feasible, local_penalized = self._evaluate_grid_pairs(
+            pairs=local_pairs,
+            base_features=base_features,
+            tevp_max=tevp_max,
+            ambient_temp=ambient_temp,
+            wind_speed=wind_speed,
+            dew_point=dew_point,
+            dt_hours=dt_hours,
+            fouling_offset=fouling_offset,
+        )
+        next_feasible = best_feasible
+        if local_feasible is not None and (
+            next_feasible is None or local_feasible.sec_kwh_per_l < next_feasible.sec_kwh_per_l
+        ):
+            next_feasible = local_feasible
+        next_penalized = (
+            local_penalized
+            if local_penalized.penalized_cost < best_penalized.penalized_cost
+            else best_penalized
+        )
+        return next_feasible, next_penalized
+
+    def _warm_start_grid(
+        self,
+        base_features: np.ndarray,
+        tevp_max: float,
+        ambient_temp: float,
+        wind_speed: float,
+        dew_point: float,
+        dt_hours: float,
+        fouling_offset: float,
+    ) -> tuple[_Candidate | None, _Candidate]:
+        """Evaluate 3-stage coarse -> fine -> micro vectorized grid in 3 batch calls."""
+        axis = np.linspace(0.0, tevp_max, self.grid_size, dtype=np.float64)
+        coarse_pairs = [(float(tevp), float(tcold)) for tevp in axis for tcold in axis if tcold <= tevp]
+        best_feasible, best_penalized = self._evaluate_grid_pairs(
+            pairs=coarse_pairs,
+            base_features=base_features,
+            tevp_max=tevp_max,
+            ambient_temp=ambient_temp,
+            wind_speed=wind_speed,
+            dew_point=dew_point,
+            dt_hours=dt_hours,
+            fouling_offset=fouling_offset,
+        )
+
+        fine_span = max(1.5, tevp_max / max(self.grid_size - 1, 1))
+        best_feasible, best_penalized = self._refine_local_grid(
+            best_feasible=best_feasible,
+            best_penalized=best_penalized,
+            half_span=fine_span,
+            grid_n=9,
+            base_features=base_features,
+            tevp_max=tevp_max,
+            ambient_temp=ambient_temp,
+            wind_speed=wind_speed,
+            dew_point=dew_point,
+            dt_hours=dt_hours,
+            fouling_offset=fouling_offset,
+        )
+
+        micro_span = max(0.35, fine_span / 4.0)
+        return self._refine_local_grid(
+            best_feasible=best_feasible,
+            best_penalized=best_penalized,
+            half_span=micro_span,
+            grid_n=9,
+            base_features=base_features,
+            tevp_max=tevp_max,
+            ambient_temp=ambient_temp,
+            wind_speed=wind_speed,
+            dew_point=dew_point,
+            dt_hours=dt_hours,
+            fouling_offset=fouling_offset,
+        )
 
     @staticmethod
     def _unconverged_response(
@@ -336,7 +412,7 @@ class SetpointOptimizer:
         dew_point = packet.Dew_Point_Temp
         base_features = packet.to_feature_array()
 
-        best_feasible, best_penalized = self._warm_start_grid(
+        best_feasible, _ = self._warm_start_grid(
             base_features=base_features,
             tevp_max=tevp_max,
             ambient_temp=ambient,
@@ -346,84 +422,12 @@ class SetpointOptimizer:
             fouling_offset=fouling,
         )
 
-        x0_cand = best_feasible if best_feasible is not None else best_penalized
-        x_buf = base_features.reshape(1, -1).copy()
-        best_powell_feasible: _Candidate | None = best_feasible
-
-        def _record_if_better(cand: _Candidate) -> None:
-            nonlocal best_powell_feasible
-            if self._is_feasible(cand.tevp, cand.tcold, cand.th_tec, tevp_max):
-                if (
-                    best_powell_feasible is None
-                    or cand.sec_kwh_per_l < best_powell_feasible.sec_kwh_per_l
-                ):
-                    best_powell_feasible = cand
-
-        def _objective(x: np.ndarray) -> float:
-            tevp = float(x[0])
-            tcold = float(x[1])
-
-            box_penalty = 0.0
-            if tevp < 0.0:
-                box_penalty += 1000.0 + 100.0 * (tevp**2)
-                tevp_eval = 0.0
-            elif tevp > tevp_max:
-                box_penalty += 1000.0 + 100.0 * ((tevp - tevp_max) ** 2)
-                tevp_eval = tevp_max
-            else:
-                tevp_eval = tevp
-
-            if tcold < 0.0:
-                box_penalty += 1000.0 + 100.0 * (tcold**2)
-                tcold_eval = 0.0
-            elif tcold > tevp_eval:
-                box_penalty += 1000.0 + 100.0 * ((tcold - tevp_eval) ** 2)
-                tcold_eval = tevp_eval
-            else:
-                tcold_eval = tcold
-
-            cand = self._evaluate_single(
-                x_buf=x_buf,
-                tevp=tevp_eval,
-                tcold=tcold_eval,
-                ambient_temp=ambient,
-                wind_speed=wind,
-                dew_point=dew_point,
-                dt_hours=dt,
-                fouling_offset=fouling,
-            )
-            if box_penalty == 0.0:
-                _record_if_better(cand)
-            return cand.penalized_cost + box_penalty
-
-        res = minimize(
-            _objective,
-            x0=np.array([x0_cand.tevp, x0_cand.tcold], dtype=np.float64),
-            method="Powell",
-            bounds=[(0.0, tevp_max), (0.0, tevp_max)],
-            options={"maxiter": 30, "maxfev": 60, "xtol": 0.25, "ftol": 1e-3},
-        )
-
-        final_tevp = float(np.clip(res.x[0], 0.0, tevp_max))
-        final_tcold = float(np.clip(res.x[1], 0.0, final_tevp))
-        final_cand = self._evaluate_single(
-            x_buf=x_buf,
-            tevp=final_tevp,
-            tcold=final_tcold,
-            ambient_temp=ambient,
-            wind_speed=wind,
-            dew_point=dew_point,
-            dt_hours=dt,
-            fouling_offset=fouling,
-        )
-        _record_if_better(final_cand)
-
-        if best_powell_feasible is None:
+        if best_feasible is None:
             return self._unconverged_response(
                 packet, baseline_pred.predicted_yield_l, baseline_sec, t0
             )
 
-        chosen = best_powell_feasible
+        chosen = best_feasible
         _, baseline_coupled_th_tec = self._coupled_temps(
             packet.Tcold, ambient, wind, fouling
         )
