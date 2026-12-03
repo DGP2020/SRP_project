@@ -12,7 +12,7 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 | `TICKET-002` | Psychrometric Physics & TEC Energy Estimator | `src/physics.py`, `tests/test_physics.py`, `docs/adr/0003-gray-box-condensation-gate-and-tec-energy.md` | DONE | 57/57 physics tests passing (97/97 total), 99% module / 98% total coverage |
 | `TICKET-003` | XGBoost Model Wrapper & Live SHAP Attribution | `scripts/generate_synthetic_awg_data.py`, `src/ml_engine.py`, `src/benchmark.py`, `tests/test_ml_engine.py`, `tests/test_benchmark.py`, `docs/adr/0004-synthetic-baseline-dataset-bootstrap.md` | DONE | 7/7 new tests passing (104/104 total), 96% `src/ml_engine.py` / 96% total coverage; `predict()`+SHAP p50=8.94 ms |
 | `TICKET-004` | Dual-Layer Anomaly Detection & Predictive Maintenance | `src/diagnostics.py`, `tests/test_diagnostics.py` | DONE | 25/25 new tests passing (129/129 total), 95% `src/diagnostics.py` / 96% total coverage |
-| `TICKET-005` | Constrained Water-Energy Setpoint Optimizer | `src/optimizer.py`, `tests/test_optimizer.py` | PENDING | Depends on `TICKET-002`, `TICKET-003` |
+| `TICKET-005` | Constrained Water-Energy Setpoint Optimizer | `src/optimizer.py`, `tests/test_optimizer.py`, `docs/adr/0005-coupled-thermal-optimizer-design.md` | DONE | 18/18 new tests passing (147/147 total), 95% `src/optimizer.py` / 96% total coverage; 10-profile mean 84.86 ms (max 167.67 ms < 250 ms) |
 | `TICKET-006` | Live Weather Client & Virtual AWG Plant Simulator (SIL) | `src/weather_client.py`, `src/simulator.py`, `tests/test_simulator.py` | PENDING | Depends on `TICKET-001`, `TICKET-005` |
 | `TICKET-007` | Interactive Digital Twin Command Center (`app.py`) | `app.py` | DEFERRED | Deferred to Frontend Sprint |
 | `TICKET-009` | Economics (KSEB Tariffs) & Kerala Seasonal Simulation | `src/economics.py`, `tests/test_economics.py` | PENDING | Backend economics & 12-month profile |
@@ -154,3 +154,29 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 - **Handoff Notes for `TICKET-005` & `TICKET-006`/`TICKET-008`:**
   - `TICKET-005` (`src/optimizer.py`): use `HybridPredictor.predict_raw_batch(X)` (never `predict(..., include_shap=True)`) inside SciPy optimization, apply `src.physics.apply_condensation_gate` and `estimate_tec_energy_kwh`, and return `ControlSetpoint` well under `< 250 ms`.
   - `TICKET-006` / `TICKET-008`: wire `DiagnosticsEngine.evaluate(packet, prediction)` into the SIL closed-loop tick and persist the returned `DiagnosticReport` via `TwinDatabase.insert_diagnostics(...)`.
+
+## TICKET-005 Summary (Completed)
+- **Files Created / Modified:**
+  - `src/optimizer.py` (created; vectorized coarse grid warm-start + SciPy `Powell` refinement, zero SHAP/DataFrame/Pydantic overhead in inner objective)
+  - `tests/test_optimizer.py` (created; 18 unit, constraint, lazy-loading, thermal-limit, and 10-profile latency tests)
+  - `docs/adr/0005-coupled-thermal-optimizer-design.md` (created), `docs/adr/README.md` (updated ADR index)
+  - `progress.md` (updated)
+- **RED Test Output (prior to `src/optimizer.py` implementation):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_optimizer.py -v` (`BypassSandbox: true`)
+  - Result: `collected 0 items / 1 error` (`ModuleNotFoundError: No module named 'src.optimizer'`; `1 error in 3.58s`)
+  - Checkpoint commit: `2f9c297`
+- **GREEN Test Output (after `src/optimizer.py` implementation & refactor):**
+  - Command: `.\.venv\Scripts\pytest.exe -v --cov=src --cov-report=term-missing` (`BypassSandbox: true`)
+  - Result: `147 passed, 14 warnings in 67.20s (0:01:07)` (18 tests in `tests/test_optimizer.py` + 129 existing regression tests)
+  - Coverage: `src/__init__.py` 100%, `src/benchmark.py` 91%, `src/db.py` 96%, `src/diagnostics.py` 95%, `src/ml_engine.py` 96%, `src/optimizer.py` 95% (`180 stmts, 9 missed`), `src/physics.py` 99%, `src/schemas.py` 100% (`TOTAL: 923 stmts, 40 missed, 96%`)
+- **Verified Interfaces (`src/optimizer.py`):**
+  - `ThermalCouplingModel(base_lift_offset_c=16.5, ambient_weight=0.44, thot_weight=0.56, heatsink_bias_c=1.0, wind_cooling_max_c=2.2, wind_cooling_scale=0.35)` (`__slots__`):
+    - `.estimate_thot(tcold: float, ambient_temp: float) -> float`
+    - `.estimate_th_tec(thot: float, wind_speed: float, fouling_offset: float = 0.0, ambient_temp: float = 29.0) -> float`
+  - `SetpointOptimizer(predictor: HybridPredictor, thermal_limit_c: float = 65.0, lambda_thermal: float = 10.0, coupling_model: ThermalCouplingModel | None = None, grid_size: int = 14)` (`__slots__`):
+    - `.optimize(packet: TelemetryPacket, dt_hours: float = 1.0, fouling_offset: float = 0.0) -> ControlSetpoint`
+- **10-Profile Optimizer Latency & Savings (real `models/xgb_water_yield.json`):**
+  - Measured across 10 diverse weather profiles (post-warmup): `mean = 84.86 ms`, `max = 167.67 ms` (`min = 51.04 ms`), strictly `< 250 ms` per profile; `expected_kwh_per_l <= baseline_kwh_per_l` across all 10 profiles (`savings = 17.41%` to `99.97%` including dry-coil baseline recovery); `predictor._explainer` remains `None`.
+- **Handoff Notes for `TICKET-006` & `TICKET-009`:**
+  - `TICKET-006` (`src/simulator.py`, `src/weather_client.py`): reuse `ThermalCouplingModel.estimate_thot(tcold, ambient_temp)` and `estimate_th_tec(thot, wind_speed, fouling_offset=..., ambient_temp=...)` in `VirtualAWGPlant` (SIL plant emulator) so plant thermal state matches the optimizer's coupled dynamics; wire `SetpointOptimizer.optimize(packet, fouling_offset=...)` to actuate `recommended_tevp` and `recommended_tcold` in the closed loop and log `ControlSetpoint` via `TwinDatabase.insert_control_action(...)`.
+  - `TICKET-009` (`src/economics.py`): use `HybridPredictor.predict_fast(packet, dt_hours=...)` (and optionally `SetpointOptimizer.optimize(packet)` if comparing baseline vs optimized KSEB water cost) over the 12-month Kerala seasonal profile (`SeasonalProfileRow`, `EconomicReport`).
