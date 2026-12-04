@@ -10,3 +10,7 @@ htmlcov/
 *.egg-info/
 build/
 dist/
+docs/tdd/
+*.md
+!README.md
+!readme.md
