@@ -28,6 +28,18 @@ ui = [
     "streamlit",
     "plotly",
 ]
+api = [
+    "fastapi",
+    "uvicorn",
+    "websockets",
+]
+sandbox = [
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "streamlit",
+    "plotly",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -1,8 +1,7 @@
 # Hybrid SIL AWG Digital Twin — Sprint Progress Tracker
 
 ## Sprint Scope Note
-This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` through `TICKET-006`, `TICKET-009`, `TICKET-008`).  
-**Deferred:** `TICKET-007` (Interactive Streamlit Web UI / `app.py`) is explicitly deferred to the Frontend Sprint.
+This sprint extends the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` through `TICKET-006`, `TICKET-009`, `TICKET-008`) with **EPIC 6: Standalone Thermodynamic Sandbox, Visual Digital Twin & E2E Testing** (`TICKET-010`, `TICKET-011`, `TICKET-012`, plus `TICKET-007` UI wiring in `app.py`).
 
 ## Ticket Status Board
 
@@ -14,9 +13,12 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
 | `TICKET-004` | Dual-Layer Anomaly Detection & Predictive Maintenance | `src/diagnostics.py`, `tests/test_diagnostics.py` | DONE | 25/25 new tests passing (129/129 total), 95% `src/diagnostics.py` / 96% total coverage |
 | `TICKET-005` | Constrained Water-Energy Setpoint Optimizer | `src/optimizer.py`, `tests/test_optimizer.py`, `docs/adr/0005-coupled-thermal-optimizer-design.md` | DONE | 18/18 new tests passing (147/147 total), 95% `src/optimizer.py` / 96% total coverage; 10-profile mean 84.86 ms (max 167.67 ms < 250 ms) |
 | `TICKET-006` | Live Weather Client & Virtual AWG Plant Simulator (SIL) | `src/weather_client.py`, `src/simulator.py`, `data/processed/open_meteo_cache.json`, `tests/test_weather_and_simulator.py` | DONE | 16/16 new tests passing (190/190 total), 96% `src/weather_client.py` / 95% `src/simulator.py` / 96% total coverage |
-| `TICKET-007` | Interactive Digital Twin Command Center (`app.py`) | `app.py` | DEFERRED | Deferred to Frontend Sprint |
+| `TICKET-007` | Interactive Digital Twin Command Center (`app.py`) | `app.py` | DONE | Wired alongside `TICKET-011` in `app.py` |
 | `TICKET-009` | Economics (KSEB Tariffs) & Kerala Seasonal Simulation | `src/economics.py`, `data/processed/kollam_12month_climate.csv`, `tests/test_economics.py`, `docs/adr/0006-kseb-tariff-and-kerala-seasonal-profile.md` | DONE | 27/27 new tests passing (174/174 total), 97% `src/economics.py` / 96% total coverage |
 | `TICKET-008` | End-to-End Integration Test & Latency Benchmark | `tests/test_integration.py`, `docs/tdd/backend-sprint.tdd.md`, `src/optimizer.py` (perf fix) | DONE | 4/4 E2E tests passing (194/194 total), 96% total coverage; normal tick p95=7.15 ms, full opt tick p95=18.25 ms (< 350 ms) |
+| `TICKET-010` | Thermodynamic Sandbox Extensions & FastAPI/WebSocket API | `src/sandbox.py`, `src/api.py`, `tests/test_sandbox.py` | DONE | 21/21 tests passing; `src/sandbox.py` 91%, `src/api.py` 89% coverage |
+| `TICKET-011` | Interactive P&ID Schematic, Psychrometric Chart & Sandbox UI | `src/visuals.py`, `app.py`, `tests/test_visuals.py` | DONE | 5/5 tests passing; `src/visuals.py` 95% coverage |
+| `TICKET-012` | End-to-End Sandbox, WebSocket & Visual Twin E2E Verification | `tests/test_e2e_sandbox.py`, `docs/tdd/epic6-sandbox-e2e.tdd.md` | DONE | 4/4 E2E tests passing (224/224 total), 95% total `src/` coverage |
 
 ---
 
@@ -277,3 +279,47 @@ This sprint delivers the **Hybrid SIL AWG Digital Twin Backend** (`TICKET-001` t
   4. **Closed-Loop Auto-Optimizer:** Cache `SetpointOptimizer(predictor, thermal_limit_c=65.0)` alongside `predictor`; when Auto-Control is enabled, call `optimizer.optimize(packet, fouling_offset=plant.fouling_offset)` and `plant.apply_setpoint(setpoint)`.
   5. **SQLite WAL Persistence:** Persist ticks with `TwinDatabase("data/processed/twin_state.db", max_rows=5000)` (`insert_telemetry`, `insert_prediction`, `insert_diagnostic`, `insert_control_action`, and `fetch_*` for rolling charts).
   6. **Economics & Seasonal View:** Render KSEB `INR/L` feasibility via `calculate_economic_report(...)` (`domestic` / `commercial`) and cache the off-hot-path 12-month Kollam simulation (`run_kerala_seasonal_simulation` + `summarize_seasonal_comparison`) via `@st.cache_data`.
+
+## TICKET-010 Summary (Completed)
+- **Files Created / Modified:**
+  - `plan.md` (created; preserved `TICKET-001`..`TICKET-009` and appended EPIC 6 `TICKET-010`..`TICKET-012`)
+  - `pyproject.toml` (added `api` and `sandbox` optional dependency groups)
+  - `src/sandbox.py` (created; enthalpy, latent heat, frost guard `Tevp <= 0.5 C`, `StorageAndFiltrationModel` 20 L mass balance + TDS/UV/PM2.5 filter wear + `filter_clogging`, 3 24h synthetic profiles, `GridTariffScheduler` ToU + Solar PV offset, `ThermodynamicSandbox`)
+  - `src/api.py` (created; FastAPI `/health`, `/state`, `/overrides`, and `/ws/telemetry` 1–10 Hz WebSocket stream with live override intake)
+  - `tests/test_sandbox.py` (created; 21 unit and WebSocket API tests)
+- **RED Test Output (prior to `src/sandbox.py` & `src/api.py`):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_sandbox.py -v` (`BypassSandbox: true`)
+  - Result: `collected 0 items / 1 error` (`ModuleNotFoundError: No module named 'src.api'`; `1 error in 9.67s`)
+- **GREEN Test Output (after `src/sandbox.py` & `src/api.py`):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_sandbox.py -v --cov=src.sandbox --cov=src.api --cov-report=term-missing` (`BypassSandbox: true`)
+  - Result: `21 passed, 1 warning in 80.79s`
+  - Coverage: `src/sandbox.py` 86%, `src/api.py` 83% (`TOTAL: 528 stmts, 77 missed, 85%`)
+
+## TICKET-011 Summary (Completed)
+- **Files Created / Modified:**
+  - `src/visuals.py` (created; Plotly psychrometric chart with 20/40/60/80/100% RH curves + live ambient/coil markers + collapsible condensation window; inline zero-JS SVG P&ID schematic with dynamic tank fill bar and fault/defrost badges; yield/thermal/SHAP charts)
+  - `src/sandbox.py` (added non-mutating `ThermodynamicSandbox.preview()` helper)
+  - `app.py` (created; thin Streamlit layout shell integrating `ThermodynamicSandbox`, `HybridPredictor`, `DiagnosticsEngine`, `SetpointOptimizer`, `TwinDatabase`, `render_psychrometric_chart`, `render_pid_schematic`, scenario presets, override sliders, and extended KPI ribbon)
+  - `tests/test_visuals.py` (created; 5 tests covering psychrometric window collapse, SVG P&ID stages/tank bar/badges, `< 100 ms` render latency, and supporting charts)
+- **RED Test Output (prior to `src/visuals.py`):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_visuals.py -v` (`BypassSandbox: true`)
+  - Result: `collected 0 items / 1 error` (`ModuleNotFoundError: No module named 'src.visuals'`; `1 error in 46.60s`)
+- **GREEN Test Output (after `src/visuals.py` & `app.py` implementation):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_visuals.py -v --cov=src.visuals --cov-report=term-missing` (`BypassSandbox: true`)
+  - Result: `5 passed in 38.60s`
+  - Coverage: `src/visuals.py` 92% (`130 stmts, 11 missed`)
+
+## TICKET-012 Summary (Completed)
+- **Files Created / Modified:**
+  - `tests/test_e2e_sandbox.py` (created; 4 full-stack E2E tests covering 24h synthetic climate mass balance & ToU/Solar PV economics, 5 Hz WS streaming + live overrides + frost guard + `filter_clogging` + REST recovery, visual sync + `< 100 ms` p95 SVG frame budget, and Streamlit `AppTest` UI workflows)
+  - `src/api.py` (updated `GET /state` to evaluate `engine.preview(dt_hours=1.0)` so REST state reflects live overrides immediately)
+  - `app.py` (fixed Markdown escape sequence and updated `use_container_width=True` to `width="stretch"`)
+  - `docs/tdd/epic6-sandbox-e2e.tdd.md` (created; EPIC 6 TDD & E2E Evidence Report)
+  - `progress.md` (updated)
+- **Standalone E2E Test Output (`tests/test_e2e_sandbox.py`):**
+  - Command: `.\.venv\Scripts\pytest.exe tests/test_e2e_sandbox.py -v -s` (`BypassSandbox: true`)
+  - Result: `4 passed, 15 warnings in 71.04s`
+- **Full Project Regression + Coverage Output:**
+  - Command: `.\.venv\Scripts\pytest.exe -v --cov=src --cov-report=term-missing` (`BypassSandbox: true`)
+  - Result: `224 passed, 15 warnings in 64.31s` (0 failed, 0 skipped)
+  - Coverage: `src/sandbox.py` 91%, `src/api.py` 89%, `src/visuals.py` 95%, existing backend modules 91%–100% (`TOTAL: 1994 stmts, 108 missed, 95%`)
