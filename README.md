@@ -17,8 +17,9 @@ flowchart LR
     H --> D["Diagnostics & RUL<br/>(diagnostics.py)"]
     H --> E["KSEB Economics & Sandbox<br/>(economics.py / sandbox.py)"]
     P & H & D & E --> S["SQLite WAL Store<br/>(db.py)"]
-    S --> UI["Streamlit UI & Visuals<br/>(app.py / visuals.py)"]
-    S --> API["FastAPI + WebSocket<br/>(api.py)"]
+    S --> UI["NiceGUI + FastAPI Unified App<br/>(nicegui_app.py / nicegui_state.py / visuals.py)"]
+    S --> API["REST & WebSocket API<br/>(api.py)"]
+    S -.->|Legacy UI| ST["Streamlit Dashboard<br/>(app.py)"]
 ```
 
 ### Core Layers
@@ -29,7 +30,7 @@ flowchart LR
 | **Hybrid Physics + ML** | `src/physics.py`, `src/ml_engine.py` | Pure-stdlib psychrometric equations, thermodynamic condensation gate, and TEC power model; lazy-loaded XGBoost water-yield predictor with `shap.TreeExplainer` attribution. |
 | **Control & Diagnostics** | `src/optimizer.py`, `src/diagnostics.py` | Three-stage vectorized grid refinement over `(Tevp, Tcold)` for water-energy optimization; dual-layer residual anomaly detection and Remaining Useful Life (RUL) tracking. |
 | **Economics & Sandbox** | `src/economics.py`, `src/sandbox.py` | KSEB electricity tariff slab engine and 12-month Kerala seasonal simulation; moist-air enthalpy, frost-protection guard, storage/filtration mass balance, and Time-of-Use + Solar PV scheduling. |
-| **UI, API & Benchmarking** | `app.py`, `src/visuals.py`, `src/api.py`, `src/benchmark.py` | Interactive Streamlit Digital Twin dashboard with Plotly psychrometric charts and inline SVG P&ID schematics; decoupled FastAPI + WebSocket API; off-hot-path multi-baseline and SHAP benchmarking. |
+| **UI, API & Benchmarking** | `nicegui_app.py`, `src/nicegui_state.py`, `src/visuals.py`, `src/api.py`, `src/benchmark.py`, `app.py` | Primary NiceGUI + FastAPI unified Digital Twin UI (`nicegui_app.py`) with reactive session state, Plotly psychrometric charts, and inline SVG P&ID schematics; decoupled REST + WebSocket API; off-hot-path benchmarking; legacy Streamlit UI (`app.py`). |
 
 ---
 
@@ -37,8 +38,9 @@ flowchart LR
 
 ```text
 .
-├── app.py                  # Streamlit Digital Twin dashboard
-├── pyproject.toml          # Project metadata and optional extras (ui, api, dev, sandbox)
+├── nicegui_app.py          # Primary NiceGUI + FastAPI unified Digital Twin UI
+├── app.py                  # Legacy Streamlit Digital Twin dashboard
+├── pyproject.toml          # Project metadata and optional extras (nicegui, ui, api, dev, sandbox)
 ├── src/                    # Core Digital Twin engine, SIL simulator, optimizer, API, and visuals
 ├── scripts/                # Synthetic AWG dataset generation utilities
 ├── models/                 # Trained model artifacts
@@ -53,7 +55,7 @@ flowchart LR
 
 1. **Install dependencies** (Python `>= 3.10`):
    ```bash
-   pip install -e ".[dev,ui,api]"
+   pip install -e ".[dev,sandbox]"
    ```
 
 2. **Run the test suite**:
@@ -61,12 +63,12 @@ flowchart LR
    pytest
    ```
 
-3. **Launch the Streamlit Digital Twin**:
+3. **Launch the primary NiceGUI Digital Twin** (unified UI + REST/WebSocket API on port `8080`):
    ```bash
-   streamlit run app.py
+   python nicegui_app.py
    ```
 
-4. **Launch the FastAPI + WebSocket server** (optional):
+4. **Legacy Streamlit UI** (optional):
    ```bash
-   uvicorn src.api:app --reload
+   streamlit run app.py
    ```
