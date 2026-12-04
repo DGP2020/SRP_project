@@ -51,24 +51,37 @@ flowchart LR
 
 ---
 
-## Quick Start
+## Quick Start (NiceGUI App)
 
-1. **Install dependencies** (Python `>= 3.10`):
+1. **Create and activate a virtual environment** (Python `>= 3.10`):
+   ```powershell
+   # Windows PowerShell
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   ```
+   ```bash
+   # macOS / Linux
+   python3 -m venv .venv
+   source .venv/bin/activate
+   ```
+
+2. **Install dependencies**:
    ```bash
    pip install -e ".[dev,sandbox]"
    ```
 
-2. **Run the test suite**:
+3. **Run the NiceGUI Digital Twin** (starts unified UI + FastAPI REST/WebSocket server):
+   ```bash
+   python nicegui_app.py
+   ```
+   Then open **http://127.0.0.1:8080** in your browser (override port with `PORT=8081 python nicegui_app.py` if needed).
+
+4. **Run the test suite**:
    ```bash
    pytest
    ```
 
-3. **Launch the primary NiceGUI Digital Twin** (unified UI + REST/WebSocket API on port `8080`):
-   ```bash
-   python nicegui_app.py
-   ```
-
-4. **Legacy Streamlit UI** (optional):
+5. **Legacy Streamlit UI** (optional):
    ```bash
    streamlit run app.py
    ```
