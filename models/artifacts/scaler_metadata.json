@@ -1,0 +1,84 @@
+{
+  "model_mode": "physics_residual",
+  "surrogate_fidelity_note": "R^2 and error metrics on synthetic data measure surrogate fidelity to the synthetic generator, not real-world hardware accuracy.",
+  "feature_order": [
+    "Month",
+    "Day",
+    "Solar_Hours",
+    "Solar_Radiation",
+    "Tevp",
+    "Thot",
+    "Tcold",
+    "Th_TEC",
+    "Ambient_Temp",
+    "Relative_Humidity",
+    "Wind_Speed",
+    "Absolute_Pressure",
+    "Dew_Point_Temp"
+  ],
+  "feature_bounds": {
+    "Month": {
+      "min": 1.0,
+      "max": 11.0
+    },
+    "Day": {
+      "min": 1.0,
+      "max": 31.0
+    },
+    "Solar_Hours": {
+      "min": 8.0,
+      "max": 16.91666603088379
+    },
+    "Solar_Radiation": {
+      "min": 61.5,
+      "max": 1360.699951171875
+    },
+    "Tevp": {
+      "min": 21.0,
+      "max": 28.0
+    },
+    "Thot": {
+      "min": 53.0,
+      "max": 88.0
+    },
+    "Tcold": {
+      "min": 25.0,
+      "max": 32.0
+    },
+    "Th_TEC": {
+      "min": 54.0,
+      "max": 65.0
+    },
+    "Ambient_Temp": {
+      "min": 19.100000381469727,
+      "max": 40.900001525878906
+    },
+    "Relative_Humidity": {
+      "min": 37.0,
+      "max": 93.5
+    },
+    "Wind_Speed": {
+      "min": 0.0,
+      "max": 3.0
+    },
+    "Absolute_Pressure": {
+      "min": 99.85845184326172,
+      "max": 101.72496795654297
+    },
+    "Dew_Point_Temp": {
+      "min": 6.599999904632568,
+      "max": 51.43000030517578
+    }
+  },
+  "conformal_q90": 0.69,
+  "mae": 0.3820997590681053,
+  "rmse": 0.4393814464479106,
+  "r2": -4.427971522670874,
+  "n_train": 21354,
+  "n_cal": 7118,
+  "n_test": 7118,
+  "training_source": "phase1\\AWG_Dataset.csv",
+  "raw_rows": 35856,
+  "retained_rows": 35590,
+  "dropped_rows": 266
+}

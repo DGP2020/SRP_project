@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AWG Rotary Control Deck</title>
+<style>
+  @import url('https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@400,500,700,800&display=swap');
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: transparent;
+    color: #0d1e29;
+    font-family: 'Cabinet Grotesk', 'Helvetica Neue', Arial, sans-serif;
+    overflow: hidden;
+  }
+
+  .panel-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    background: #e1e6e3;
+    padding: 8px;
+    border-radius: 2px;
+  }
+
+  .knob-card {
+    background: #f7f9f8;
+    border-top: 4px solid var(--knob-color, #005288);
+    border-radius: 2px;
+    padding: 12px 12px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    transition: background-color 0.15s ease;
+  }
+
+  .knob-card.active {
+    background: #ffffff;
+  }
+
+  .knob-header {
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 2px;
+  }
+
+  .knob-var {
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: var(--knob-color, #005288);
+    letter-spacing: -0.02em;
+  }
+
+  .knob-unit-badge {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: #445866;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .knob-title {
+    width: 100%;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: #445866;
+    text-align: left;
+    margin-bottom: 6px;
+    line-height: 1.2;
+  }
+
+  .dial-wrap {
+    position: relative;
+    width: 150px;
+    height: 150px;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .dial-wrap:active {
+    cursor: grabbing;
+  }
+
+  svg.dial-svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .center-readout {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    padding-top: 2px;
+  }
+
+  .center-val {
+    font-size: 1.48rem;
+    font-weight: 800;
+    color: #0d1e29;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.0;
+  }
+
+  .center-unit {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--knob-color, #005288);
+    margin-top: 2px;
+  }
+
+  .knob-footer {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 6px;
+    padding-top: 8px;
+    gap: 6px;
+  }
+
+  .range-lbl {
+    font-size: 0.76rem;
+    font-weight: 500;
+    color: #445866;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .step-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .step-btn {
+    width: 28px;
+    height: 24px;
+    border-radius: 2px;
+    border: none;
+    background: #e1e6e3;
+    color: #0d1e29;
+    font-family: 'Cabinet Grotesk', sans-serif;
+    font-size: 1rem;
+    font-weight: 800;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.12s ease, color 0.12s ease;
+  }
+
+  .step-btn:hover {
+    background: var(--knob-color, #005288);
+    color: #f7f9f8;
+  }
+
+  .step-btn:active {
+    transform: translateY(1px);
+  }
+</style>
+</head>
+<body>
+  <div id="knob-grid" class="panel-grid"></div>
+
+<script>
+  const INSTRUMENT_PALETTE = {
+    Tevp: "#005288",
+    Tcold: "#006d77",
+    Thot: "#b84a14",
+    Th_TEC: "#a81e22"
+  };
+
+  function sendMessageToStreamlit(type, data) {
+    window.parent.postMessage(
+      Object.assign({ isStreamlitMessage: true, type: type }, data),
+      "*"
+    );
+  }
+
+  function setFrameHeight() {
+    const h = document.documentElement.scrollHeight;
+    sendMessageToStreamlit("streamlit:setFrameHeight", { height: h });
+  }
+
+  let knobConfigs = [];
+  let currentValues = {};
+  let activeDragKey = null;
+  let wheelTimer = null;
+
+  const START_ANGLE = -135;
+  const SWEEP_ANGLE = 270;
+
+  function clamp(val, min, max) {
+    return Math.min(max, Math.max(min, val));
+  }
+
+  function snapToStep(val, step, min, max) {
+    const snapped = Math.round((val - min) / step) * step + min;
+    return Number(clamp(snapped, min, max).toFixed(2));
+  }
+
+  function polarToCartesian(cx, cy, r, angleDegFromTop) {
+    const rad = ((angleDegFromTop - 90) * Math.PI) / 180.0;
+    return {
+      x: cx + r * Math.cos(rad),
+      y: cy + r * Math.sin(rad)
+    };
+  }
+
+  function describeArc(cx, cy, r, startAngle, endAngle) {
+    if (Math.abs(endAngle - startAngle) < 0.01) {
+      return "";
+    }
+    const start = polarToCartesian(cx, cy, r, endAngle);
+    const end = polarToCartesian(cx, cy, r, startAngle);
+    const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+    return ["M", start.x, start.y, "A", r, r, 0, largeArcFlag, 0, end.x, end.y].join(" ");
+  }
+
+  function commitValuesToStreamlit() {
+    sendMessageToStreamlit("streamlit:setComponentValue", {
+      value: Object.assign({}, currentValues)
+    });
+  }
+
+  function getChannelColor(cfg) {
+    return INSTRUMENT_PALETTE[cfg.key] || cfg.color || "#005288";
+  }
+
+  function renderKnobs() {
+    const grid = document.getElementById("knob-grid");
+    grid.innerHTML = "";
+
+    knobConfigs.forEach((cfg) => {
+      const color = getChannelColor(cfg);
+      const val = Number(currentValues[cfg.key] ?? cfg.default);
+      const card = document.createElement("div");
+      card.className = "knob-card" + (activeDragKey === cfg.key ? " active" : "");
+      card.style.setProperty("--knob-color", color);
+      card.dataset.key = cfg.key;
+
+      const frac = clamp((val - cfg.min) / Math.max(cfg.max - cfg.min, 1e-6), 0, 1);
+      const angle = START_ANGLE + frac * SWEEP_ANGLE;
+
+      const cx = 75;
+      const cy = 75;
+      const rTrack = 61;
+      const bgArc = describeArc(cx, cy, rTrack, START_ANGLE, START_ANGLE + SWEEP_ANGLE);
+      const valArc = describeArc(cx, cy, rTrack, START_ANGLE, angle);
+
+      let ticksSvg = "";
+      const numTicks = 25;
+      for (let i = 0; i < numTicks; i++) {
+        const tFrac = i / (numTicks - 1);
+        const tAngle = START_ANGLE + tFrac * SWEEP_ANGLE;
+        const isMajor = i % 4 === 0;
+        const innerR = isMajor ? 47 : 51;
+        const outerR = 55;
+        const p1 = polarToCartesian(cx, cy, innerR, tAngle);
+        const p2 = polarToCartesian(cx, cy, outerR, tAngle);
+        const lit = tFrac <= frac + 0.001;
+        ticksSvg += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${lit ? color : '#b8c4be'}" stroke-width="${isMajor ? 2.2 : 1.1}" stroke-linecap="butt" />`;
+      }
+
+      const pNeedleOuter = polarToCartesian(cx, cy, 43, angle);
+      const pNeedleInner = polarToCartesian(cx, cy, 30, angle);
+      const pTip = polarToCartesian(cx, cy, rTrack, angle);
+
+      card.innerHTML = `
+        <div class="knob-header">
+          <span class="knob-var">${cfg.variable}</span>
+          <span class="knob-unit-badge">${cfg.min}–${cfg.max} ${cfg.unit}</span>
+        </div>
+        <div class="knob-title">${cfg.label}</div>
+        <div class="dial-wrap" data-key="${cfg.key}" title="Drag, scroll, or double-click to reset">
+          <svg class="dial-svg" viewBox="0 0 150 150">
+            <!-- Recessed instrument well -->
+            <circle cx="${cx}" cy="${cy}" r="69" fill="#ecefed" />
+            <!-- Track & active arc (flat butt caps) -->
+            <path d="${bgArc}" fill="none" stroke="#d4dbd7" stroke-width="8" stroke-linecap="butt" />
+            <path class="val-arc" d="${valArc}" fill="none" stroke="${color}" stroke-width="8" stroke-linecap="butt" />
+            <!-- Vernier scale ticks -->
+            <g class="ticks-group">${ticksSvg}</g>
+            <!-- Milled potentiometer cap -->
+            <circle cx="${cx}" cy="${cy}" r="43" fill="#0d2233" />
+            <circle cx="${cx}" cy="${cy}" r="39" fill="#f7f9f8" />
+            <!-- Indicator pointer notch -->
+            <line class="needle-line" x1="${pNeedleInner.x.toFixed(1)}" y1="${pNeedleInner.y.toFixed(1)}" x2="${pNeedleOuter.x.toFixed(1)}" y2="${pNeedleOuter.y.toFixed(1)}" stroke="${color}" stroke-width="3.6" stroke-linecap="butt" />
+            <circle class="needle-dot" cx="${pTip.x.toFixed(1)}" cy="${pTip.y.toFixed(1)}" r="4.2" fill="#0d2233" stroke="#f7f9f8" stroke-width="1.8" />
+          </svg>
+          <div class="center-readout">
+            <div class="center-val">${val.toFixed(1)}</div>
+            <div class="center-unit">${cfg.unit}</div>
+          </div>
+        </div>
+        <div class="knob-footer">
+          <span class="range-lbl">${cfg.min}${cfg.unit}</span>
+          <div class="step-controls">
+            <button class="step-btn" data-action="dec" data-key="${cfg.key}" title="Decrease">−</button>
+            <button class="step-btn" data-action="inc" data-key="${cfg.key}" title="Increase">+</button>
+          </div>
+          <span class="range-lbl">${cfg.max}${cfg.unit}</span>
+        </div>
+      `;
+
+      grid.appendChild(card);
+      attachDialEvents(card.querySelector(".dial-wrap"), cfg);
+    });
+
+    grid.querySelectorAll(".step-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const key = btn.dataset.key;
+        const cfg = knobConfigs.find((c) => c.key === key);
+        if (!cfg) return;
+        const delta = btn.dataset.action === "inc" ? cfg.step : -cfg.step;
+        currentValues[key] = snapToStep(Number(currentValues[key]) + delta, cfg.step, cfg.min, cfg.max);
+        renderKnobs();
+        commitValuesToStreamlit();
+      });
+    });
+
+    setFrameHeight();
+  }
+
+  function updateValueFromPointer(dialEl, cfg, clientX, clientY) {
+    const rect = dialEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const dx = clientX - cx;
+    const dy = clientY - cy;
+
+    let deg = (Math.atan2(dx, -dy) * 180) / Math.PI;
+    if (deg < -135 && deg >= -180) {
+      deg = -135;
+    } else if (deg > 135 && deg <= 180) {
+      deg = 135;
+    }
+    const frac = (deg - START_ANGLE) / SWEEP_ANGLE;
+    const rawVal = cfg.min + frac * (cfg.max - cfg.min);
+    currentValues[cfg.key] = snapToStep(rawVal, cfg.step, cfg.min, cfg.max);
+  }
+
+  function attachDialEvents(dialEl, cfg) {
+    dialEl.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      activeDragKey = cfg.key;
+      dialEl.setPointerCapture(e.pointerId);
+      updateValueFromPointer(dialEl, cfg, e.clientX, e.clientY);
+      renderSingleDialVisual(cfg.key);
+    });
+
+    dialEl.addEventListener("pointermove", (e) => {
+      if (activeDragKey !== cfg.key) return;
+      updateValueFromPointer(dialEl, cfg, e.clientX, e.clientY);
+      renderSingleDialVisual(cfg.key);
+    });
+
+    const endDrag = (e) => {
+      if (activeDragKey !== cfg.key) return;
+      activeDragKey = null;
+      try { dialEl.releasePointerCapture(e.pointerId); } catch (_) {}
+      renderKnobs();
+      commitValuesToStreamlit();
+    };
+    dialEl.addEventListener("pointerup", endDrag);
+    dialEl.addEventListener("pointercancel", endDrag);
+
+    dialEl.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      currentValues[cfg.key] = snapToStep(
+        Number(currentValues[cfg.key]) + dir * cfg.step,
+        cfg.step,
+        cfg.min,
+        cfg.max
+      );
+      renderSingleDialVisual(cfg.key);
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => {
+        commitValuesToStreamlit();
+      }, 180);
+    }, { passive: false });
+
+    dialEl.addEventListener("dblclick", () => {
+      currentValues[cfg.key] = Number(cfg.default);
+      renderKnobs();
+      commitValuesToStreamlit();
+    });
+  }
+
+  function renderSingleDialVisual(key) {
+    const cfg = knobConfigs.find((c) => c.key === key);
+    const card = document.querySelector(`.knob-card[data-key="${key}"]`);
+    if (!cfg || !card) return;
+    card.classList.add("active");
+
+    const val = Number(currentValues[key]);
+    const frac = clamp((val - cfg.min) / Math.max(cfg.max - cfg.min, 1e-6), 0, 1);
+    const angle = START_ANGLE + frac * SWEEP_ANGLE;
+    const cx = 75, cy = 75, rTrack = 61;
+
+    const valArcEl = card.querySelector(".val-arc");
+    const needleLine = card.querySelector(".needle-line");
+    const needleDot = card.querySelector(".needle-dot");
+    const centerVal = card.querySelector(".center-val");
+
+    if (valArcEl) valArcEl.setAttribute("d", describeArc(cx, cy, rTrack, START_ANGLE, angle));
+    if (needleLine) {
+      const pOut = polarToCartesian(cx, cy, 43, angle);
+      const pIn = polarToCartesian(cx, cy, 30, angle);
+      needleLine.setAttribute("x1", pIn.x.toFixed(1));
+      needleLine.setAttribute("y1", pIn.y.toFixed(1));
+      needleLine.setAttribute("x2", pOut.x.toFixed(1));
+      needleLine.setAttribute("y2", pOut.y.toFixed(1));
+    }
+    if (needleDot) {
+      const pTip = polarToCartesian(cx, cy, rTrack, angle);
+      needleDot.setAttribute("cx", pTip.x.toFixed(1));
+      needleDot.setAttribute("cy", pTip.y.toFixed(1));
+    }
+    if (centerVal) {
+      centerVal.textContent = val.toFixed(1);
+    }
+  }
+
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.type !== "streamlit:render") return;
+    const args = data.args || {};
+    knobConfigs = args.knobs || [];
+    if (!activeDragKey && args.values) {
+      currentValues = Object.assign({}, args.values);
+      renderKnobs();
+    }
+  });
+
+  sendMessageToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+  window.addEventListener("load", setFrameHeight);
+</script>
+</body>
+</html>

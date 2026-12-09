@@ -1,0 +1,42 @@
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python cache & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Coverage & test artifacts
+.coverage
+htmlcov/
+
+# Packaging & build
+build/
+dist/
+*.egg-info/
+
+# Environment & secrets
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Logs & temporary files
+*.log
+*.tmp
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local AI/design tooling artifacts
+.taste-skill/
