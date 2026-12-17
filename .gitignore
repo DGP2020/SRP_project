@@ -40,3 +40,5 @@ Thumbs.db
 
 # Local AI/design tooling artifacts
 .taste-skill/
+*.pptx
+*.ppt
