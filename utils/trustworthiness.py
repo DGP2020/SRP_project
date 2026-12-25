@@ -117,7 +117,7 @@ def evaluate_trustworthiness(
     warnings: List[str] = []
     out_of_range: List[Dict[str, Any]] = []
 
-    # Check environmental and machine parameters against AWG_Dataset.csv observed ranges
+    # Check environmental and machine parameters against AWG_Dataset_clean.csv observed ranges
     if dataset_ranges:
         checks = [
             ("ambient_temp", (weather_data or {}).get("ambient_temp_c"), "Ambient Temperature (°C)"),
@@ -142,7 +142,7 @@ def evaluate_trustworthiness(
                         "Dataset Max": round(r["max"], 2),
                     })
                     warnings.append(
-                        f"{label} ({float(val):.2f}) is outside the observed AWG_Dataset.csv range "
+                        f"{label} ({float(val):.2f}) is outside the observed AWG_Dataset_clean.csv range "
                         f"[{r['min']:.2f}, {r['max']:.2f}]."
                     )
 
@@ -243,7 +243,7 @@ def build_domain_audit_rows(
 ) -> List[Dict[str, Any]]:
     """
     Build a 10-feature domain audit comparing current values against both
-    `AWG_Dataset.csv` observed ranges and model-validated bounds.
+    `AWG_Dataset_clean.csv` observed ranges and model-validated bounds.
     """
     w = weather_data or {}
     ds_r = dataset_ranges or {}

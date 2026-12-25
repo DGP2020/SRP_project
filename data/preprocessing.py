@@ -1,4 +1,4 @@
-"""Dataset loading, cleaning, audit logging, and statistical summary for AWG_Dataset.csv."""
+"""Dataset loading, cleaning, audit logging, and statistical summary for AWG_Dataset_clean.csv."""
 
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,7 +34,7 @@ class DatasetLoadResult:
 
 
 def find_dataset_path() -> Optional[Path]:
-    """Locate AWG_Dataset.csv in standard project paths."""
+    """Locate AWG_Dataset_clean.csv (or raw fallback) in standard project paths."""
     for path in DATASET_CANDIDATE_PATHS:
         if path.exists() and path.is_file():
             return path
@@ -43,7 +43,7 @@ def find_dataset_path() -> Optional[Path]:
 
 def load_and_clean_dataset(csv_path: Optional[Path] = None) -> DatasetLoadResult:
     """
-    Load AWG_Dataset.csv, preserve raw copy, clean consistently, and log all decisions.
+    Load AWG_Dataset_clean.csv (or raw fallback), preserve raw copy, clean consistently, and log all decisions.
 
     Never fabricates data or silently drops records without recording cleaning flags.
     """
@@ -54,7 +54,7 @@ def load_and_clean_dataset(csv_path: Optional[Path] = None) -> DatasetLoadResult
             available=False,
             source_path=None,
             status_message=(
-                f"AWG_Dataset.csv not found. Place the dataset at: {expected}. "
+                f"AWG_Dataset_clean.csv not found. Place the dataset at: {expected}. "
                 "Historical charts and dataset-derived parameter bounds will activate automatically once added."
             ),
         )

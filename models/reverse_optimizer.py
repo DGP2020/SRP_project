@@ -148,7 +148,7 @@ def _extract_validated_machine_bounds(
     dataset_ranges: Optional[Dict[str, Dict[str, float]]],
     machine_bounds: Dict[str, Dict[str, Any]],
 ) -> Dict[str, Dict[str, float]]:
-    """Build validated operating bounds from model metadata and AWG_Dataset.csv."""
+    """Build validated operating bounds from model metadata and AWG_Dataset_clean.csv."""
     adapter_bounds = adapter.get_validated_bounds()
     resolved: Dict[str, Dict[str, float]] = {}
     for key in ("Tevp", "Thot", "Tcold", "Th_TEC"):

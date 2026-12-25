@@ -16,7 +16,7 @@ st.set_page_config(
 
 @st.cache_resource(show_spinner="Loading AWG reference dataset...")
 def get_cached_dataset():
-    """Load and audit AWG_Dataset.csv once per server session."""
+    """Load and audit AWG_Dataset_clean.csv once per server session."""
     return load_and_clean_dataset()
 
 

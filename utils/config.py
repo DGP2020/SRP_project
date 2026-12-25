@@ -9,8 +9,10 @@ ASSETS_DIR = PROJECT_ROOT / "assets"
 MODELS_DIR = PROJECT_ROOT / "models"
 ARTIFACTS_DIR = MODELS_DIR / "artifacts"
 
-# Candidate paths where AWG_Dataset.csv might be placed by the user or teammate
+# Candidate paths where the active reference dataset might be placed (cleaned dataset preferred)
 DATASET_CANDIDATE_PATHS: List[Path] = [
+    DATA_DIR / "AWG_Dataset_clean.csv",
+    PROJECT_ROOT / "AWG_Dataset_clean.csv",
     DATA_DIR / "AWG_Dataset.csv",
     PROJECT_ROOT / "AWG_Dataset.csv",
 ]

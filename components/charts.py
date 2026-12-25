@@ -385,7 +385,7 @@ def plot_dataset_scatter(
 
 
 def plot_machine_param_distributions(df: pd.DataFrame) -> go.Figure:
-    """Box distribution of historical machine temperatures in AWG_Dataset.csv."""
+    """Box distribution of historical machine temperatures in AWG_Dataset_clean.csv."""
     fig = go.Figure()
     specs = [
         ("Tevp", "Tevp (°C)", "#0284c7"),

@@ -128,7 +128,7 @@ def compute_shap_explanations(
 
     feature_cols = list(single_df.columns)
 
-    # Prepare clean background sample from AWG_Dataset.csv via adapter mapping
+    # Prepare clean background sample from AWG_Dataset_clean.csv via adapter mapping
     bg_sample = single_df
     if background_df is not None and not background_df.empty:
         mapped_bg = active_adapter.prepare_background_frame(background_df)
