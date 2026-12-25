@@ -42,3 +42,6 @@ Thumbs.db
 .taste-skill/
 *.pptx
 *.ppt
+
+# Session-generated markdown reports
+data/AWG_Dataset_audit_summary.md

@@ -31,14 +31,14 @@
     },
     "Solar_Radiation": {
       "min": 61.5,
-      "max": 1360.699951171875
+      "max": 1360.800048828125
     },
     "Tevp": {
       "min": 21.0,
       "max": 28.0
     },
     "Thot": {
-      "min": 53.0,
+      "min": 80.0,
       "max": 88.0
     },
     "Tcold": {
@@ -46,7 +46,7 @@
       "max": 32.0
     },
     "Th_TEC": {
-      "min": 54.0,
+      "min": 55.0,
       "max": 65.0
     },
     "Ambient_Temp": {
@@ -70,15 +70,15 @@
       "max": 51.43000030517578
     }
   },
-  "conformal_q90": 0.69,
-  "mae": 0.3820997590681053,
-  "rmse": 0.4393814464479106,
-  "r2": -4.427971522670874,
-  "n_train": 21354,
-  "n_cal": 7118,
-  "n_test": 7118,
-  "training_source": "phase1\\AWG_Dataset.csv",
+  "conformal_q90": 0.7,
+  "mae": 0.39800135513920176,
+  "rmse": 0.45188285505298914,
+  "r2": -4.628407008714175,
+  "n_train": 11393,
+  "n_cal": 3798,
+  "n_test": 3798,
+  "training_source": "data/AWG_Dataset_clean.csv",
   "raw_rows": 35856,
-  "retained_rows": 35590,
-  "dropped_rows": 266
+  "retained_rows": 18989,
+  "dropped_rows": 16867
 }
