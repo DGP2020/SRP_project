@@ -713,3 +713,244 @@ iframe[title="streamlit_folium.st_folium"] {
     background-color: var(--accent);
     height: 100%;
 }
+
+/* ============================================================================
+   PAGE 4: ENGINEERING DESIGN & OPERATIONS (Range Cards, Filament, Equations)
+   ============================================================================ */
+.awg-range-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+@media (max-width: 1024px) {
+    .awg-range-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .awg-range-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.awg-range-card {
+    background-color: var(--surface-raised);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    border-top: 4px solid var(--range-accent, var(--ink));
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.awg-range-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.awg-range-title {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.25;
+}
+
+.awg-range-cat {
+    font-size: 0.74rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-top: 2px;
+}
+
+.awg-range-value {
+    font-family: var(--font-display);
+    font-size: 1.45rem;
+    font-weight: 800;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.awg-range-unit {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-left: 3px;
+}
+
+.awg-range-track {
+    position: relative;
+    height: 10px;
+    background-color: var(--surface-deep);
+    border-radius: 0;
+    margin: 6px 0 4px 0;
+    overflow: visible;
+}
+
+.awg-range-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background-color: rgba(27, 110, 68, 0.25);
+}
+
+.awg-range-marker {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 4px;
+    background-color: var(--range-accent, var(--ink));
+    transform: translateX(-50%);
+}
+
+.awg-range-bounds {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.78rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.awg-range-rec {
+    font-size: 0.78rem;
+    color: var(--muted);
+    background-color: var(--surface);
+    padding: 6px 8px;
+    border-radius: var(--radius);
+    font-variant-numeric: tabular-nums;
+}
+
+.awg-filament-readout {
+    background-color: var(--field-1);
+    color: var(--field-1-ink);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    border-left: 6px solid var(--filament-bar, var(--accent));
+    margin-bottom: 10px;
+}
+
+.awg-filament-readout-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--field-1-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.awg-filament-readout-val {
+    font-family: var(--font-display);
+    font-size: clamp(1.9rem, 2.6vw, 2.5rem);
+    font-weight: 800;
+    color: var(--field-1-ink);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.05;
+    margin: 6px 0;
+}
+
+.awg-filament-readout-sub {
+    font-size: 0.84rem;
+    color: var(--field-1-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.awg-filament-svg-wrap {
+    background-color: var(--surface-raised);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin: 10px 0;
+}
+
+.awg-filament-callouts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 8px 0 12px 0;
+}
+
+@media (max-width: 640px) {
+    .awg-filament-callouts {
+        grid-template-columns: 1fr;
+    }
+}
+
+.awg-filament-callout {
+    background-color: var(--surface);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    border-top: 3px solid var(--callout-bar, var(--ink));
+}
+
+.awg-filament-callout-k {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+.awg-filament-callout-v {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+}
+
+.awg-eq-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+}
+
+@media (max-width: 900px) {
+    .awg-eq-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.awg-eq-card {
+    background-color: var(--surface-raised);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    border-left: 4px solid var(--accent);
+}
+
+.awg-eq-title {
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 4px;
+}
+
+.awg-eq-formula {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.84rem;
+    background-color: var(--surface);
+    color: var(--ink);
+    padding: 6px 8px;
+    border-radius: var(--radius);
+    margin: 6px 0;
+    overflow-x: auto;
+}
+
+.awg-eq-result {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+
+.awg-eq-desc {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-top: 4px;
+    line-height: 1.35;
+}

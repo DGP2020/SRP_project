@@ -1,7 +1,6 @@
 """Page 2: Reverse AWG Simulation & Goal-Based Optimization Engine."""
 
 from datetime import datetime, time as dt_time, timedelta
-import json
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
@@ -10,9 +9,6 @@ from streamlit_folium import st_folium
 
 from components.charts import (
     plot_production_trajectory,
-    plot_shap_feature_importance,
-    plot_shap_local_waterfall,
-    plot_shap_summary_beeswarm,
     plot_top5_environmental_radar,
     plot_top5_machine_settings,
     plot_top5_rate_and_time,
@@ -20,7 +16,6 @@ from components.charts import (
 from components.map_component import build_india_optimization_map
 from components.param_cards import render_recommended_parameter_cards
 from components.ui_chrome import render_section_header, render_top_header
-from models.explainability import FEATURE_HUMAN_LABELS, compute_shap_explanations
 from models.model_interface import get_active_model_adapter
 from models.reverse_optimizer import (
     LocationOptimizationResult,
@@ -70,28 +65,6 @@ def _fetch_all_india_weather_cached(forecast_days: int = 3) -> Dict[str, Any]:
         records.append({"loc_id": loc.location_id, "weather": w_dict, "koppen": koppen})
 
     return {"records": records, "errors": errors}
-
-
-@st.cache_data(ttl=600, show_spinner=False)
-def _compute_cached_shap(
-    weather_json: str,
-    params_json: str,
-    model_version_tag: str,
-) -> Any:
-    """Compute SHAP attributions once per (location weather, machine params, model) tuple."""
-    w_dict = json.loads(weather_json)
-    m_dict = json.loads(params_json)
-    ds_res = st.session_state.get("dataset_result")
-    bg_df = (
-        ds_res.clean_df[~ds_res.clean_df["is_physically_suspicious"]]
-        if (ds_res and ds_res.available and ds_res.clean_df is not None)
-        else None
-    )
-    return compute_shap_explanations(
-        weather_data=w_dict,
-        machine_params=m_dict,
-        background_df=bg_df,
-    )
 
 
 def _assemble_location_records(
@@ -662,104 +635,21 @@ elif report.top_five:
                 st.rerun()
 
 # ---------------------------------------------------------------------------
-# SECTION 6 — EXPLAINABLE AI (SHAP)
+# SECTION 6 — EXPLAINABLE AI (UNIFIED ON PAGE 3)
 # ---------------------------------------------------------------------------
 render_section_header("Explainable AI", f"SHAP ATTRIBUTION — {selected_res.location.name.upper()}")
 
-if not report.model_connected:
-    st.markdown(
-        """
-        <div class="awg-panel">
-          <div class="awg-metric-label">PHYSICS-BASED MODEL INTEGRATION PENDING</div>
-          <div style="color:#475569; font-size:0.86rem;">
-            SHAP feature attributions and causal explanations are disabled until the teammate's
-            physics-based ML model is connected. No SHAP values are fabricated.
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-elif selected_res.weather_data and rec_cfg and rec_cfg.params:
-    with st.spinner("Computing SHAP feature attributions..."):
-        shap_res = _compute_cached_shap(
-            weather_json=json.dumps(selected_res.weather_data, sort_keys=True),
-            params_json=json.dumps(rec_cfg.params, sort_keys=True),
-            model_version_tag=f"{model_status.model_name}:{model_status.model_version}",
-        )
-
-    if not shap_res.available:
-        st.markdown(
-            f"""
-            <div class="awg-panel">
-              <div class="awg-metric-label">{shap_res.status_label}</div>
-              <div style="color:#475569; font-size:0.86rem;">{shap_res.message}</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-    else:
-        ex1, ex2, ex3 = st.columns(3, gap="medium")
-        with ex1:
-            st.markdown("**Why This Location Is Suitable**")
-            for line in shap_res.location_suitability_reasons:
-                st.markdown(f"- {line}")
-            for line in selected_res.suitability_reasons:
-                st.markdown(f"- {line}")
-        with ex2:
-            st.markdown("**Why Recommended Settings Are Preferable**")
-            for line in shap_res.config_preference_reasons:
-                st.markdown(f"- {line}")
-        with ex3:
-            st.markdown("**Limiting Factors**")
-            for line in shap_res.limiting_factor_reasons:
-                st.markdown(f"- {line}")
-            for line in selected_res.limiting_factors:
-                st.markdown(f"- {line}")
-
-        sub_env, sub_mach = st.columns(2, gap="large")
-        with sub_env:
-            if shap_res.env_importance_df is not None and not shap_res.env_importance_df.empty:
-                st.markdown("**Most Influential Environmental Parameters**")
-                st.dataframe(
-                    shap_res.env_importance_df[["label", "feature_value", "mean_abs_shap", "local_shap"]].rename(
-                        columns={
-                            "label": "Environmental Driver",
-                            "feature_value": "Current Value",
-                            "mean_abs_shap": "Mean |SHAP| (L/h)",
-                            "local_shap": "Local Impact (L/h)",
-                        }
-                    ),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-        with sub_mach:
-            if shap_res.machine_importance_df is not None and not shap_res.machine_importance_df.empty:
-                st.markdown("**Most Influential Machine Parameters**")
-                st.dataframe(
-                    shap_res.machine_importance_df[["label", "feature_value", "mean_abs_shap", "local_shap"]].rename(
-                        columns={
-                            "label": "Machine Parameter",
-                            "feature_value": "Setpoint (°C)",
-                            "mean_abs_shap": "Mean |SHAP| (L/h)",
-                            "local_shap": "Local Impact (L/h)",
-                        }
-                    ),
-                    use_container_width=True,
-                    hide_index=True,
-                )
-
-        sh1, sh2 = st.columns(2)
-        with sh1:
-            st.plotly_chart(plot_shap_feature_importance(shap_res.global_importance_df), use_container_width=True)
-        with sh2:
-            st.plotly_chart(plot_shap_local_waterfall(shap_res.global_importance_df), use_container_width=True)
-
-        with st.expander("Global SHAP Summary Distribution", expanded=False):
-            st.plotly_chart(
-                plot_shap_summary_beeswarm(
-                    shap_res.summary_shap_matrix,
-                    shap_res.summary_feature_df,
-                    FEATURE_HUMAN_LABELS,
-                ),
-                use_container_width=True,
-            )
+st.markdown(
+    """
+    <div class="awg-banner awg-banner-info">
+      <strong>Unified SHAP Explainability:</strong> Full global and local SHAP feature attributions,
+      waterfall plots, beeswarm distributions, and driver tables are consolidated on Page 3
+      (Trustworthiness & Explainability).
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+try:
+    st.page_link("pages/3_Model_Trustworthiness.py", label="Open Model Interpretability — SHAP Analysis (Page 3)")
+except Exception:
+    st.caption("Navigate to **Trustworthiness & Explainability** in the sidebar to view unified SHAP analysis.")

@@ -43,7 +43,8 @@ pg = st.navigation(
     [
         st.Page("pages/1_AWG_Digital_Twin.py", title="AWG Digital Twin", default=True),
         st.Page("pages/2_Regional_Intelligence.py", title="Reverse AWG Optimization"),
-        st.Page("pages/3_Model_Trustworthiness.py", title="Model Trustworthiness"),
+        st.Page("pages/3_Model_Trustworthiness.py", title="Trustworthiness & Explainability"),
+        st.Page("pages/4_Engineering_Design.py", title="Engineering Design & Operations"),
     ],
     position="sidebar",
 )

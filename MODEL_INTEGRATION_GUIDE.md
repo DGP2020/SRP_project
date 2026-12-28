@@ -76,5 +76,20 @@ If your model uses custom derived features (e.g., `dew_point_margin = dew_point 
 
 Once connected, **all three pages activate automatically**:
 - **Page 1:** Top badge switches to `MODEL STATUS: CONNECTED`; animated pipe flow & tank level respond to live ML predictions.
-- **Page 2:** Candidate parameter optimization across `(Tevp, Thot, Tcold, Th_TEC)` + "Apply Recommended Configuration" + live SHAP charts activate automatically.
-- **Page 3:** Side-by-side ML vs. Thermodynamic bar comparison, absolute/percentage deviation, and compatibility analysis activate automatically.
+- **Page 2:** Candidate parameter optimization across `(Tevp, Thot, Tcold, Th_TEC)` + "Apply Recommended Configuration" + Page 3 unified SHAP link activate automatically.
+- **Page 3:** Side-by-side ML vs. Thermodynamic bar comparison, absolute/percentage deviation, compatibility analysis, and unified SHAP explainability activate automatically.
+
+---
+
+## 4. Engineering Design & Operations Backend (Page 4 & LSTM/SHAP)
+
+Page 4 (`pages/4_Engineering_Design.py`) and the Engineering/LSTM SHAP source on Page 3 are decoupled through `EngineeringBackendInterface` in `services/engineering_service.py`:
+
+1. **Drop-in LSTM Forecast Artifacts (`models/artifacts/`):**
+   - `lstm_predictions.csv` — columns `timestamp`, `predicted_water`, and optional `time_range` (`Hourly`, `Daily`, `Weekly`, `Monthly`).
+   - `lstm_metadata.json` — optional JSON with `mae`, `rmse`, `r2`, `prediction_horizon`, `model_name`, `target_unit`.
+   - `lstm_shap_metadata.json` — optional JSON with `model_name`, `base_value`, `feature_names`, `narratives`, `includes_filament_length`.
+2. **Full Custom Backend Integration (`services/engineering_service.py`):**
+   - Subclass `EngineeringBackendInterface` to provide real `get_design_parameters`, `get_operating_limits`, `validate_design_constraints`, `get_filament_design_results`, `get_equation_results`, `get_lstm_predictions`, and `get_shap_explanations`.
+   - Call `set_active_engineering_backend(YourBackend())` (or update `_ACTIVE_ENGINEERING_BACKEND` in `services/engineering_service.py`).
+   - Until connected, all pending limits, constraints, LSTM forecasts, and backend SHAP values remain explicitly marked `ENGINEERING BACKEND INTEGRATION PENDING` with zero fabricated numbers.

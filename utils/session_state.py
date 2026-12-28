@@ -71,6 +71,14 @@ def init_session_state() -> None:
         "reverse_selected_location_id": None,
         "reverse_optimization_report": None,
         "reverse_start_time": None,
+
+        # Page 4 Engineering Design & Operations state (additive)
+        "inner_filament_material": "copper_c11000",
+        "inner_filament_length": None,
+        "filament_design_result": None,
+        "engineering_backend_status": "PENDING",
+        "engineering_time_range": "Daily",
+        "engineering_design_applied": False,
     }
 
     for key, value in defaults.items():
@@ -114,3 +122,43 @@ def update_machine_params(
     st.session_state["machine_params"] = updated
     if bump_knob_version:
         st.session_state["knob_sync_version"] = int(st.session_state.get("knob_sync_version", 0)) + 1
+
+
+def build_engineering_context(state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Build a read-only engineering context dictionary from session_state or a provided dict."""
+    source = st.session_state if state is None else state
+    return {
+        "selected_location": source.get("selected_location"),
+        "lat": source.get("lat"),
+        "lon": source.get("lon"),
+        "weather_data": source.get("weather_data"),
+        "koppen_data": source.get("koppen_data"),
+        "machine_params": source.get("machine_params"),
+        "target_water_litres": source.get("target_water_litres"),
+        "recommended_config": source.get("recommended_config"),
+        "ml_prediction": source.get("ml_prediction"),
+        "thermo_result": source.get("thermo_result"),
+        "current_water_output": source.get("current_water_output"),
+        "inner_filament_material": source.get("inner_filament_material", "copper_c11000"),
+        "inner_filament_length": source.get("inner_filament_length"),
+        "filament_design_result": source.get("filament_design_result"),
+        "engineering_backend_status": source.get("engineering_backend_status", "PENDING"),
+        "engineering_time_range": source.get("engineering_time_range", "Daily"),
+        "engineering_design_applied": source.get("engineering_design_applied", False),
+        "dataset_result": source.get("dataset_result"),
+    }
+
+
+def update_filament_length_state(
+    length: Optional[float],
+    material_id: Optional[str] = None,
+    design_result: Optional[Any] = None,
+    state: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Persist inner filament length, material, and design result without altering other keys."""
+    target = st.session_state if state is None else state
+    target["inner_filament_length"] = float(length) if length is not None else None
+    if material_id is not None:
+        target["inner_filament_material"] = str(material_id)
+    if design_result is not None:
+        target["filament_design_result"] = design_result
