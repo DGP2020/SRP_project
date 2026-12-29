@@ -637,19 +637,19 @@ elif report.top_five:
 # ---------------------------------------------------------------------------
 # SECTION 6 — EXPLAINABLE AI (UNIFIED ON PAGE 3)
 # ---------------------------------------------------------------------------
-render_section_header("Explainable AI", f"SHAP ATTRIBUTION — {selected_res.location.name.upper()}")
+render_section_header("Explainable AI", f"SHAP / TIMESHAP — {selected_res.location.name.upper()}")
 
 st.markdown(
     """
     <div class="awg-banner awg-banner-info">
-      <strong>Unified SHAP Explainability:</strong> Full global and local SHAP feature attributions,
+      <strong>Unified SHAP / TimeSHAP Explainability:</strong> Full global and local SHAP feature attributions,
       waterfall plots, beeswarm distributions, and driver tables are consolidated on Page 3
-      (Trustworthiness & Explainability).
+      (Trustworthiness & Explainability) alongside the pending teammate LSTM / TimeSHAP backend slot.
     </div>
     """,
     unsafe_allow_html=True,
 )
 try:
-    st.page_link("pages/3_Model_Trustworthiness.py", label="Open Model Interpretability — SHAP Analysis (Page 3)")
+    st.page_link("pages/3_Model_Trustworthiness.py", label="Open Model Interpretability — SHAP / TimeSHAP Analysis (Page 3)")
 except Exception:
-    st.caption("Navigate to **Trustworthiness & Explainability** in the sidebar to view unified SHAP analysis.")
+    st.caption("Navigate to **Trustworthiness & Explainability** in the sidebar to view unified SHAP / TimeSHAP analysis.")

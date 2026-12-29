@@ -75,14 +75,14 @@ def plot_two_sided_comparison_bar(
         hovertemplate="<b>%{x}</b><br>Thermodynamic: %{y:.4f} L<extra></extra>",
     ))
     fig.add_trace(go.Bar(
-        name="Machine Learning Model",
+        name="LSTM Model",
         x=labels,
         y=ml_vals,
         offsetgroup="ml",
         marker=dict(color="#005288", line=dict(color="#003e68", width=1)),
         text=[f"{v:.3f} L" if v is not None else "N/A" for v in ml_vals],
         textposition="outside",
-        hovertemplate="<b>%{x}</b><br>ML Prediction: %{y:.4f} L<extra></extra>",
+        hovertemplate="<b>%{x}</b><br>LSTM Prediction: %{y:.4f} L<extra></extra>",
     ))
 
     fig.update_layout(
@@ -90,7 +90,7 @@ def plot_two_sided_comparison_bar(
         barmode="group",
         bargap=0.3,
         bargroupgap=0.14,
-        title=dict(text="Thermodynamic Model vs. Machine Learning Model", y=0.96, x=0.0, xanchor="left"),
+        title=dict(text="Thermodynamic Model vs. LSTM Model", y=0.96, x=0.0, xanchor="left"),
         xaxis_title="Evaluated Condition",
         yaxis_title=y_axis_title,
         legend=dict(orientation="h", yanchor="top", y=-0.22, x=0.0),
@@ -137,7 +137,7 @@ def plot_sensitivity_sweep(
             line=dict(width=0),
             fill="tonexty",
             fillcolor="rgba(0, 82, 136, 0.12)",
-            name="ML 90% Conformal Band",
+            name="LSTM 90% Conformal Band",
             hoverinfo="skip",
         ))
 
@@ -164,16 +164,16 @@ def plot_sensitivity_sweep(
             hovertemplate=f"{x_label}: %{{x}}<br>Thermo: %{{y:.3f}} L/h<extra></extra>",
         ))
 
-    # 4. ML model curve
+    # 4. LSTM model curve
     if "ml_rate_l_h" in sweep_df.columns and sweep_df["ml_rate_l_h"].notna().any():
         fig.add_trace(go.Scatter(
             x=x_vals,
             y=sweep_df["ml_rate_l_h"],
-            name="ML Model",
+            name="LSTM Model",
             mode="lines+markers",
             line=dict(color="#005288", width=2.8),
             marker=dict(size=4.5, color="#005288"),
-            hovertemplate=f"{x_label}: %{{x}}<br>ML: %{{y:.3f}} L/h<extra></extra>",
+            hovertemplate=f"{x_label}: %{{x}}<br>LSTM: %{{y:.3f}} L/h<extra></extra>",
         ))
 
     if dew_point_c is not None and x_col == "Tevp":
@@ -209,19 +209,19 @@ def plot_sensitivity_sweep(
 
 
 def plot_shap_feature_importance(importance_df: pd.DataFrame) -> go.Figure:
-    """Horizontal bar chart of global mean |SHAP| feature importance."""
+    """Horizontal bar chart of global mean |TimeSHAP| feature importance."""
     df = importance_df.sort_values("mean_abs_shap", ascending=True)
     fig = go.Figure(go.Bar(
         x=df["mean_abs_shap"],
         y=df["label"],
         orientation="h",
         marker=dict(color="#0284c7"),
-        hovertemplate="<b>%{y}</b><br>Mean |SHAP|: %{x:.4f} L<extra></extra>",
+        hovertemplate="<b>%{y}</b><br>Mean |TimeSHAP|: %{x:.4f} L/h<extra></extra>",
     ))
     fig.update_layout(
         **LIGHT_LAYOUT,
-        title="SHAP Feature Importance",
-        xaxis_title="Mean |SHAP| Impact (L)",
+        title="TimeSHAP Feature Importance",
+        xaxis_title="Mean |TimeSHAP| Impact (L/h)",
         yaxis_title="",
         height=370,
     )
@@ -232,7 +232,7 @@ def plot_shap_feature_importance(importance_df: pd.DataFrame) -> go.Figure:
 
 
 def plot_shap_local_waterfall(importance_df: pd.DataFrame) -> go.Figure:
-    """Local feature contribution bar chart."""
+    """Local TimeSHAP feature contribution bar chart."""
     df = importance_df.reindex(importance_df["local_shap"].abs().sort_values(ascending=True).index)
     colors = ["#0d9488" if v >= 0 else "#dc2626" for v in df["local_shap"]]
     fig = go.Figure(go.Bar(
@@ -240,14 +240,14 @@ def plot_shap_local_waterfall(importance_df: pd.DataFrame) -> go.Figure:
         y=df["label"],
         orientation="h",
         marker_color=colors,
-        text=[f"{v:+.4f} L" for v in df["local_shap"]],
+        text=[f"{v:+.4f} L/h" for v in df["local_shap"]],
         textposition="outside",
-        hovertemplate="<b>%{y}</b><br>Contribution: %{x:+.4f} L<extra></extra>",
+        hovertemplate="<b>%{y}</b><br>TimeSHAP Contribution: %{x:+.4f} L/h<extra></extra>",
     ))
     fig.update_layout(
         **LIGHT_LAYOUT,
-        title="Local Feature Contribution",
-        xaxis_title="SHAP Contribution (L)",
+        title="Local TimeSHAP Feature Contribution",
+        xaxis_title="TimeSHAP Contribution (L/h)",
         yaxis_title="",
         height=370,
     )
@@ -255,6 +255,76 @@ def plot_shap_local_waterfall(importance_df: pd.DataFrame) -> go.Figure:
     fig.update_xaxes(automargin=True)
     fig.update_yaxes(automargin=True)
     fig.update_traces(cliponaxis=False)
+    return fig
+
+
+def plot_timeshap_event_importance(event_df: pd.DataFrame) -> go.Figure:
+    """Bar chart of TimeSHAP temporal (event-level) attributions across timesteps."""
+    if event_df is None or event_df.empty:
+        fig = go.Figure()
+        fig.update_layout(**LIGHT_LAYOUT, title="TimeSHAP Temporal Attribution", height=350)
+        return fig
+
+    df = event_df.copy()
+    colors = ["#0d9488" if v >= 0 else "#dc2626" for v in df["shap_value"]]
+    fig = go.Figure(go.Bar(
+        x=df["step_label"],
+        y=df["shap_value"],
+        marker_color=colors,
+        text=[f"{v:+.4f}" for v in df["shap_value"]],
+        textposition="outside",
+        hovertemplate="<b>%{x}</b><br>Temporal TimeSHAP: %{y:+.4f} L/h<extra></extra>",
+    ))
+    fig.add_hline(y=0.0, line_dash="dot", line_color="#94a3b8", line_width=1.2)
+    fig.update_layout(
+        **LIGHT_LAYOUT,
+        title="TimeSHAP Temporal Attribution (Per Time Step)",
+        xaxis_title="Sequence Time Step",
+        yaxis_title="TimeSHAP Impact (L/h)",
+        height=350,
+    )
+    fig.update_traces(cliponaxis=False)
+    return fig
+
+
+def plot_timeshap_cell_heatmap(
+    cell_df: pd.DataFrame,
+    label_map: Dict[str, str],
+) -> go.Figure:
+    """Heatmap of TimeSHAP cell-level (Feature x Time-Step) attributions."""
+    if cell_df is None or cell_df.empty:
+        fig = go.Figure()
+        fig.update_layout(**LIGHT_LAYOUT, title="TimeSHAP Feature × Time-Step Heatmap", height=350)
+        return fig
+
+    pivot = cell_df.pivot_table(
+        index="label",
+        columns="step_label",
+        values="shap_value",
+        aggfunc="sum",
+        fill_value=0.0,
+    )
+    max_abs = max(float(np.max(np.abs(pivot.to_numpy(dtype=float)))), 1e-6)
+    fig = go.Figure(go.Heatmap(
+        z=pivot.to_numpy(dtype=float),
+        x=list(pivot.columns),
+        y=list(pivot.index),
+        zmid=0.0,
+        zmin=-max_abs,
+        zmax=max_abs,
+        colorscale=[[0.0, "#dc2626"], [0.5, "#f7f9f8"], [1.0, "#0d9488"]],
+        colorbar=dict(title="L/h", thickness=12),
+        hovertemplate="<b>%{y}</b><br>Step: %{x}<br>TimeSHAP: %{z:+.4f} L/h<extra></extra>",
+    ))
+    fig.update_layout(
+        **LIGHT_LAYOUT,
+        title="TimeSHAP Cell-Level Attribution (Feature × Time-Step)",
+        xaxis_title="Sequence Time Step",
+        yaxis_title="",
+        height=350,
+    )
+    fig.update_layout(margin=dict(l=16, r=24, t=48, b=48))
+    fig.update_yaxes(automargin=True)
     return fig
 
 
@@ -318,8 +388,8 @@ def plot_shap_summary_beeswarm(
         plot_bgcolor="#f7f9f8",
         font=dict(family="Cabinet Grotesk, Helvetica Neue, Arial, sans-serif", color="#0d1e29", size=13),
         margin=dict(l=48, r=24, t=46, b=44),
-        title="SHAP Summary Plot",
-        xaxis=dict(title="SHAP Value (L/h)", gridcolor="#e1e6e3", zerolinecolor="#b8c4be"),
+        title="Global TimeSHAP Summary Plot",
+        xaxis=dict(title="TimeSHAP Value (L/h)", gridcolor="#e1e6e3", zerolinecolor="#b8c4be"),
         yaxis=dict(
             title="",
             tickmode="array",

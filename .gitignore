@@ -45,3 +45,6 @@ Thumbs.db
 
 # Session-generated markdown reports
 data/AWG_Dataset_audit_summary.md
+
+# Legacy raw dataset (replaced in repo by data/AWG_Dataset_clean.csv)
+data/AWG_Dataset.csv

@@ -241,7 +241,7 @@ with tab_val:
     # ---------------------------------------------------------------------------
     # SECTION 1 — VALIDATION CONSOLE & TRUSTWORTHINESS VERDICT
     # ---------------------------------------------------------------------------
-    render_section_header("Validation Console", "SI Psychrometrics vs. ML", compact=True)
+    render_section_header("Validation Console", "SI Psychrometrics vs. LSTM", compact=True)
 
     console_left, console_right = st.columns([2.1, 1.0], gap="large")
 
@@ -558,7 +558,7 @@ with tab_val:
         st.markdown(
             f"""
             <div class="awg-panel-cyan">
-              <div class="awg-compare-eyebrow" style="color:#005288;">Machine Learning Model</div>
+              <div class="awg-compare-eyebrow" style="color:#005288;">LSTM Machine Learning Model</div>
               <div class="awg-compare-val" style="color:#0d1e29;">{ml_out_str}</div>
               <div style="font-size:0.9rem; color:#445866;">{model_status.status_badge} &middot; Rate: <strong>{ml_rate_str}</strong></div>
               <div class="awg-compare-list">
@@ -567,7 +567,7 @@ with tab_val:
                   <div class="awg-compare-item-v">{y_phys_str}</div>
                 </div>
                 <div>
-                  <div class="awg-compare-item-k">Learned Residual (Δ_xgb)</div>
+                  <div class="awg-compare-item-k">Learned Residual (Δ_lstm)</div>
                   <div class="awg-compare-item-v">{res_str}</div>
                 </div>
                 <div>
@@ -855,13 +855,14 @@ with tab_val:
             rmse_v = trust_meta.get("rmse")
             r2_v = trust_meta.get("r2")
             q90_v = trust_meta.get("conformal_q90")
+            seq_tag = f"LSTM (T={trust_meta['seq_len']})" if trust_meta.get("seq_len") is not None else "LSTM"
             st.markdown(
                 f"""
                 <div class="awg-telemetry-grid">
                   <div class="awg-tile awg-tile-featured">
                     <div class="awg-tile-label">Model Mode</div>
                     <div class="awg-tile-value" style="font-size:1.35rem;">{trust_meta.get('model_mode', '—')}</div>
-                    <div class="awg-tile-sub">Source: {trust_meta.get('training_source', '—')}</div>
+                    <div class="awg-tile-sub">{seq_tag} · Source: {trust_meta.get('training_source', '—')}</div>
                   </div>
                   <div class="awg-tile" style="--tile-bar: #005288;">
                     <div class="awg-tile-label">90% Conformal q90</div>
@@ -888,7 +889,7 @@ with tab_val:
                 <div class="awg-banner awg-banner-info">
                   <strong>Surrogate Fidelity Note:</strong> {fidelity_note or 'Offline residual metrics reflect fit to the training target.'}
                   Negative R² on synthetic/residual test splits indicates that total variance is dominated by the
-                  first-principles physics baseline while the learned XGBoost residual supplies bounded in-domain corrections.
+                  first-principles physics baseline while the learned LSTM residual supplies bounded in-domain temporal corrections.
                 </div>
                 """,
                 unsafe_allow_html=True,
