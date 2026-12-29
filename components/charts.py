@@ -709,3 +709,258 @@ def plot_top5_machine_settings(top5_results: List[Any]) -> go.Figure:
         height=360,
     )
     return fig
+
+
+def plot_lstm_water_production(lstm_result: Any) -> go.Figure:
+    """Plot historical water production vs. LSTM predicted trajectory with forecast boundary."""
+    fig = go.Figure()
+    hist_df = getattr(lstm_result, "historical_df", None) if lstm_result is not None else None
+    pred_df = getattr(lstm_result, "predicted_df", None) if lstm_result is not None else None
+    time_range = getattr(lstm_result, "time_range", "Daily") if lstm_result is not None else "Daily"
+    metrics = getattr(lstm_result, "metrics", None) if lstm_result is not None else None
+    unit = getattr(metrics, "target_unit", "L/h") if metrics is not None else "L/h"
+
+    has_hist = isinstance(hist_df, pd.DataFrame) and not hist_df.empty
+    has_pred = isinstance(pred_df, pd.DataFrame) and not pred_df.empty
+
+    if has_hist:
+        x_col = "timestamp" if "timestamp" in hist_df.columns else hist_df.columns[0]
+        y_col = "water_output" if "water_output" in hist_df.columns else (
+            "water_l_h" if "water_l_h" in hist_df.columns else hist_df.columns[-1]
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=hist_df[x_col],
+                y=hist_df[y_col],
+                name=f"Historical ({unit})",
+                mode="lines+markers",
+                line=dict(color="#006d77", width=2.4),
+                marker=dict(size=4.5, color="#006d77"),
+                hovertemplate=f"<b>%{{x}}</b><br>Historical: %{{y:.3f}} {unit}<extra></extra>",
+            )
+        )
+
+    if has_pred:
+        px_col = "timestamp" if "timestamp" in pred_df.columns else pred_df.columns[0]
+        py_col = "predicted_water" if "predicted_water" in pred_df.columns else (
+            "water_output" if "water_output" in pred_df.columns else pred_df.columns[-1]
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=pred_df[px_col],
+                y=pred_df[py_col],
+                name=f"LSTM Predicted ({unit})",
+                mode="lines+markers",
+                line=dict(color="#6d28d9", width=2.6, dash="dash"),
+                marker=dict(size=5, color="#6d28d9", symbol="diamond"),
+                hovertemplate=f"<b>%{{x}}</b><br>LSTM Forecast: %{{y:.3f}} {unit}<extra></extra>",
+            )
+        )
+
+    forecast_ts = getattr(lstm_result, "forecast_start_timestamp", None) if lstm_result is not None else None
+    if forecast_ts is not None and (has_hist or has_pred):
+        fig.add_shape(
+            type="line",
+            x0=forecast_ts,
+            x1=forecast_ts,
+            y0=0,
+            y1=1,
+            yref="paper",
+            line=dict(color="#445866", width=1.6, dash="dot"),
+        )
+        fig.add_annotation(
+            x=forecast_ts,
+            y=1,
+            yref="paper",
+            text="Forecast Start",
+            showarrow=False,
+            yanchor="bottom",
+            font=dict(size=11, color="#445866"),
+        )
+
+    if not has_hist and not has_pred:
+        fig.add_annotation(
+            text="LSTM forecast data unavailable — awaiting backend connection",
+            xref="paper",
+            yref="paper",
+            x=0.5,
+            y=0.5,
+            showarrow=False,
+            font=dict(size=13, color="#445866"),
+        )
+
+    fig.update_layout(
+        **LIGHT_LAYOUT,
+        title=dict(text=f"LSTM Water Production Forecast ({time_range})", y=0.96, x=0.0, xanchor="left"),
+        xaxis_title="Timestamp",
+        yaxis_title=f"Water Production ({unit})",
+        legend=dict(orientation="h", yanchor="top", y=-0.20, x=0.0),
+        height=370,
+    )
+    fig.update_layout(margin=dict(l=52, r=24, t=56, b=72))
+    return fig
+
+
+def plot_temporal_environment(df: Optional[pd.DataFrame], time_range: str = "Daily") -> go.Figure:
+    """Plot temporal ambient temperature (y1) and relative humidity (y2) trends."""
+    fig = go.Figure()
+    if df is None or df.empty:
+        fig.add_annotation(
+            text="No temporal environmental telemetry available",
+            xref="paper",
+            yref="paper",
+            x=0.5,
+            y=0.5,
+            showarrow=False,
+            font=dict(size=13, color="#445866"),
+        )
+        fig.update_layout(**LIGHT_LAYOUT, title=f"Environmental Trends ({time_range})", height=340)
+        return fig
+
+    x_vals = df["timestamp"] if "timestamp" in df.columns else df.index
+    if "ambient_temp" in df.columns:
+        fig.add_trace(
+            go.Scatter(
+                x=x_vals,
+                y=df["ambient_temp"],
+                name="Ambient Temp (°C)",
+                mode="lines+markers",
+                line=dict(color="#b84a14", width=2.4),
+                marker=dict(size=4, color="#b84a14"),
+                hovertemplate="<b>%{x}</b><br>Ambient Temp: %{y:.2f} °C<extra></extra>",
+            )
+        )
+    if "relative_humidity" in df.columns:
+        fig.add_trace(
+            go.Scatter(
+                x=x_vals,
+                y=df["relative_humidity"],
+                name="Relative Humidity (%)",
+                mode="lines+markers",
+                line=dict(color="#005288", width=2.4),
+                marker=dict(size=4, color="#005288"),
+                yaxis="y2",
+                hovertemplate="<b>%{x}</b><br>Relative Humidity: %{y:.1f} %<extra></extra>",
+            )
+        )
+
+    fig.update_layout(
+        **LIGHT_LAYOUT,
+        title=dict(text=f"Temporal Environmental Conditions ({time_range})", y=0.96, x=0.0, xanchor="left"),
+        xaxis_title="Timestamp",
+        yaxis_title="Ambient Temperature (°C)",
+        yaxis2=dict(
+            title="Relative Humidity (%)",
+            overlaying="y",
+            side="right",
+            range=[0, 100],
+            gridcolor="rgba(0,0,0,0)",
+        ),
+        legend=dict(orientation="h", yanchor="top", y=-0.20, x=0.0),
+        height=350,
+    )
+    fig.update_layout(margin=dict(l=52, r=52, t=56, b=72))
+    return fig
+
+
+def plot_temporal_machine_params(df: Optional[pd.DataFrame], time_range: str = "Daily") -> go.Figure:
+    """Plot temporal AWG machine thermal setpoints (Tevp, Thot, Tcold, Th_TEC)."""
+    fig = go.Figure()
+    if df is None or df.empty:
+        fig.add_annotation(
+            text="No temporal machine telemetry available",
+            xref="paper",
+            yref="paper",
+            x=0.5,
+            y=0.5,
+            showarrow=False,
+            font=dict(size=13, color="#445866"),
+        )
+        fig.update_layout(**LIGHT_LAYOUT, title=f"Machine Thermal Setpoints ({time_range})", height=340)
+        return fig
+
+    x_vals = df["timestamp"] if "timestamp" in df.columns else df.index
+    specs = [
+        ("Tevp", "Tevp (°C)", "#005288"),
+        ("Thot", "Thot (°C)", "#b84a14"),
+        ("Tcold", "Tcold (°C)", "#006d77"),
+        ("Th_TEC", "Th,TEC (°C)", "#a81e22"),
+    ]
+    for col, label, color in specs:
+        if col in df.columns:
+            fig.add_trace(
+                go.Scatter(
+                    x=x_vals,
+                    y=df[col],
+                    name=label,
+                    mode="lines+markers",
+                    line=dict(color=color, width=2.2),
+                    marker=dict(size=4, color=color),
+                    hovertemplate=f"<b>%{{x}}</b><br>{label}: %{{y:.2f}} °C<extra></extra>",
+                )
+            )
+
+    fig.update_layout(
+        **LIGHT_LAYOUT,
+        title=dict(text=f"Temporal Machine Parameters ({time_range})", y=0.96, x=0.0, xanchor="left"),
+        xaxis_title="Timestamp",
+        yaxis_title="Temperature (°C)",
+        legend=dict(orientation="h", yanchor="top", y=-0.20, x=0.0),
+        height=350,
+    )
+    fig.update_layout(margin=dict(l=52, r=24, t=56, b=72))
+    return fig
+
+
+def plot_shap_impact_ranking(local_df: Optional[pd.DataFrame]) -> go.Figure:
+    """Horizontal bar chart of SHAP feature impacts sorted by absolute contribution."""
+    fig = go.Figure()
+    if local_df is None or local_df.empty:
+        fig.add_annotation(
+            text="SHAP explanations unavailable",
+            xref="paper",
+            yref="paper",
+            x=0.5,
+            y=0.5,
+            showarrow=False,
+            font=dict(size=13, color="#445866"),
+        )
+        fig.update_layout(**LIGHT_LAYOUT, title="SHAP Feature Impact Ranking", height=340)
+        return fig
+
+    label_col = "label" if "label" in local_df.columns else (
+        "feature" if "feature" in local_df.columns else local_df.columns[0]
+    )
+    val_col = "local_shap" if "local_shap" in local_df.columns else (
+        "shap_value" if "shap_value" in local_df.columns else local_df.columns[-1]
+    )
+
+    df_sorted = local_df.copy()
+    df_sorted["_abs"] = df_sorted[val_col].astype(float).abs()
+    df_sorted = df_sorted.sort_values("_abs", ascending=True)
+    vals = df_sorted[val_col].astype(float)
+    colors = ["#006d77" if v >= 0 else "#a81e22" for v in vals]
+
+    fig.add_trace(
+        go.Bar(
+            x=vals,
+            y=df_sorted[label_col],
+            orientation="h",
+            marker=dict(color=colors),
+            text=[f"{v:+.4f}" for v in vals],
+            textposition="outside",
+            hovertemplate="<b>%{y}</b><br>SHAP Impact: %{x:+.4f} L/h<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        **LIGHT_LAYOUT,
+        title=dict(text="SHAP Feature Impact Ranking", y=0.96, x=0.0, xanchor="left"),
+        xaxis_title="SHAP Contribution (L/h)",
+        yaxis_title="",
+        height=360,
+    )
+    fig.update_layout(margin=dict(l=16, r=64, t=54, b=48))
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
+    fig.update_traces(cliponaxis=False)
+    return fig
