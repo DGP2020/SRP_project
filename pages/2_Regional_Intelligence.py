@@ -13,6 +13,8 @@ from components.charts import (
     plot_shap_feature_importance,
     plot_shap_local_waterfall,
     plot_shap_summary_beeswarm,
+    plot_timeshap_cell_heatmap,
+    plot_timeshap_event_importance,
     plot_top5_environmental_radar,
     plot_top5_machine_settings,
     plot_top5_rate_and_time,
@@ -154,7 +156,7 @@ def _build_top5_table(top_five: List[LocationOptimizationResult], model_connecte
 # ---------------------------------------------------------------------------
 # PAGE HEADER & MODEL CONNECTION CHECK
 # ---------------------------------------------------------------------------
-render_top_header("Goal-based reverse optimization across 20 Indian meteorological stations with SHAP attribution")
+render_top_header("Goal-based reverse optimization across 20 Indian meteorological stations with LSTM & TimeSHAP attribution")
 
 adapter = get_active_model_adapter()
 model_status = adapter.get_status()
@@ -662,9 +664,9 @@ elif report.top_five:
                 st.rerun()
 
 # ---------------------------------------------------------------------------
-# SECTION 6 — EXPLAINABLE AI (SHAP)
+# SECTION 6 — EXPLAINABLE AI (TIMESHAP)
 # ---------------------------------------------------------------------------
-render_section_header("Explainable AI", f"SHAP ATTRIBUTION — {selected_res.location.name.upper()}")
+render_section_header("Explainable AI (TimeSHAP)", f"TEMPORAL & FEATURE ATTRIBUTION — {selected_res.location.name.upper()}")
 
 if not report.model_connected:
     st.markdown(
@@ -672,15 +674,15 @@ if not report.model_connected:
         <div class="awg-panel">
           <div class="awg-metric-label">PHYSICS-BASED MODEL INTEGRATION PENDING</div>
           <div style="color:#475569; font-size:0.86rem;">
-            SHAP feature attributions and causal explanations are disabled until the teammate's
-            physics-based ML model is connected. No SHAP values are fabricated.
+            TimeSHAP temporal and feature attributions are disabled until the physics-based LSTM
+            model is connected. No attribution values are fabricated.
           </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 elif selected_res.weather_data and rec_cfg and rec_cfg.params:
-    with st.spinner("Computing SHAP feature attributions..."):
+    with st.spinner("Computing TimeSHAP temporal & feature attributions..."):
         shap_res = _compute_cached_shap(
             weather_json=json.dumps(selected_res.weather_data, sort_keys=True),
             params_json=json.dumps(rec_cfg.params, sort_keys=True),
@@ -725,8 +727,8 @@ elif selected_res.weather_data and rec_cfg and rec_cfg.params:
                         columns={
                             "label": "Environmental Driver",
                             "feature_value": "Current Value",
-                            "mean_abs_shap": "Mean |SHAP| (L/h)",
-                            "local_shap": "Local Impact (L/h)",
+                            "mean_abs_shap": "Mean |TimeSHAP| (L/h)",
+                            "local_shap": "Local TimeSHAP (L/h)",
                         }
                     ),
                     use_container_width=True,
@@ -740,13 +742,29 @@ elif selected_res.weather_data and rec_cfg and rec_cfg.params:
                         columns={
                             "label": "Machine Parameter",
                             "feature_value": "Setpoint (°C)",
-                            "mean_abs_shap": "Mean |SHAP| (L/h)",
-                            "local_shap": "Local Impact (L/h)",
+                            "mean_abs_shap": "Mean |TimeSHAP| (L/h)",
+                            "local_shap": "Local TimeSHAP (L/h)",
                         }
                     ),
                     use_container_width=True,
                     hide_index=True,
                 )
+
+        if getattr(shap_res, "temporal_reasons", None):
+            st.markdown("**Temporal Attribution Insights (TimeSHAP)**")
+            for t_line in shap_res.temporal_reasons:
+                st.markdown(f"- {t_line}")
+
+        ts_ev = getattr(shap_res, "event_importance_df", None)
+        ts_cell = getattr(shap_res, "cell_importance_df", None)
+        if (ts_ev is not None and not ts_ev.empty) or (ts_cell is not None and not ts_cell.empty):
+            t1, t2 = st.columns(2)
+            with t1:
+                if ts_ev is not None and not ts_ev.empty:
+                    st.plotly_chart(plot_timeshap_event_importance(ts_ev), use_container_width=True)
+            with t2:
+                if ts_cell is not None and not ts_cell.empty:
+                    st.plotly_chart(plot_timeshap_cell_heatmap(ts_cell, FEATURE_HUMAN_LABELS), use_container_width=True)
 
         sh1, sh2 = st.columns(2)
         with sh1:
@@ -754,7 +772,7 @@ elif selected_res.weather_data and rec_cfg and rec_cfg.params:
         with sh2:
             st.plotly_chart(plot_shap_local_waterfall(shap_res.global_importance_df), use_container_width=True)
 
-        with st.expander("Global SHAP Summary Distribution", expanded=False):
+        with st.expander("Global TimeSHAP Summary Distribution", expanded=False):
             st.plotly_chart(
                 plot_shap_summary_beeswarm(
                     shap_res.summary_shap_matrix,

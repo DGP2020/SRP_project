@@ -525,8 +525,8 @@ def run_physical_law_checks(
             elif violations <= max(1, int(0.2 * len(diffs))) and net_drop >= 0.0:
                 checks.append(PhysicalLawCheck(
                     "subcooling_monotonicity", law_titles[3][1], "WARN",
-                    f"{violations} minor tree-step ripple(s)",
-                    f"Net yield drops by {net_drop:.3f} L/h overall, with minor local tree-split step ripples.",
+                    f"{violations} minor residual ripple(s)",
+                    f"Net yield drops by {net_drop:.3f} L/h overall, with minor local residual ripples.",
                 ))
             else:
                 checks.append(PhysicalLawCheck(
