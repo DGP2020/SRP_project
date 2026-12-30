@@ -205,7 +205,7 @@ with t_col2:
 st.markdown(
     """
     <div class="awg-banner awg-banner-info" style="margin-top:16px;">
-      <strong>Unified Explainability:</strong> Inspect live XGBoost and Engineering/LSTM SHAP
+      <strong>Unified Explainability:</strong> Inspect live LSTM TimeSHAP and Engineering/LSTM SHAP
       attributions on Page 3 (Trustworthiness & Explainability).
     </div>
     """,

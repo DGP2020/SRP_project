@@ -344,7 +344,10 @@ def simulate_production_trajectory(
             times.append(str(row.get("time", "")))
 
         traj_in_df = _attach_environmental_features(pd.DataFrame(feat_rows), {})
-        rates = active_adapter.predict_rate_l_per_h(traj_in_df)
+        if hasattr(active_adapter, "predict_trajectory_df"):
+            rates = active_adapter.predict_trajectory_df(traj_in_df)
+        else:
+            rates = active_adapter.predict_rate_l_per_h(traj_in_df)
         if rates is None:
             rates = np.full(len(valid_slice), current_rate, dtype=float)
         calc_method_base = "HOURLY_FORECAST_INTEGRATION"

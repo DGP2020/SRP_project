@@ -1,6 +1,6 @@
 # Atmospheric Water Generator (AWG) Digital Twin
 
-An interactive, industrial-grade **Atmospheric Water Generator (AWG) Digital Twin** built with Python and Streamlit for simulating, visualizing, and validating AWG water yield across India using live meteorological telemetry, thermodynamic psychrometrics, a physics-residual XGBoost model, and Explainable AI (SHAP).
+An interactive, industrial-grade **Atmospheric Water Generator (AWG) Digital Twin** built with Python and Streamlit for simulating, visualizing, and validating AWG water yield across India using live meteorological telemetry, thermodynamic psychrometrics, a PyTorch physics-residual LSTM model, and Explainable AI (TimeSHAP).
 
 ---
 
@@ -21,7 +21,7 @@ AWG/
 │   ├── param_cards.py                  # Parameter summary & control cards
 │   ├── water_animation.py              # Animated pipe flow, droplets & tank
 │   ├── weather_cards.py                # 8 telemetry & machine status cards
-│   ├── charts.py                       # Plotly scientific & SHAP charts
+│   ├── charts.py                       # Plotly scientific & TimeSHAP charts
 │   └── ui_chrome.py                    # Header status pills & sidebar telemetry
 ├── data/
 │   ├── AWG_Dataset_clean.csv           # Cleaned reference dataset (18,989 × 16)
@@ -31,13 +31,14 @@ AWG/
 │   └── preprocessing.py                # Dataset loader (prefers clean CSV, raw fallback)
 ├── models/
 │   ├── artifacts/
-│   │   ├── xgb_water_yield.json        # Trained physics-residual XGBoost regressor
-│   │   └── scaler_metadata.json        # Feature order, bounds, splits & metrics
-│   ├── model_interface.py              # SRPModelAdapter, Teammate & Placeholder adapters
+│   │   ├── lstm_water_yield.pt         # Trained PyTorch physics-residual LSTM weights
+│   │   └── scaler_metadata.json        # Feature order, scaler stats, bounds & metrics
+│   ├── lstm_model.py                   # PyTorch AWGPhysicsResidualLSTM architecture
+│   ├── model_interface.py              # SRPLSTMModelAdapter, Teammate & Placeholder adapters
 │   ├── prediction_service.py           # Feature assembly & optimization service
 │   ├── reverse_optimizer.py            # Operating setpoint optimizer
-│   ├── explainability.py               # SHAP explainable AI pipeline
-│   └── train_xgb_model.py              # Retrains XGBoost model on AWG_Dataset_clean.csv
+│   ├── explainability.py               # TimeSHAP explainable AI pipeline
+│   └── train_lstm_model.py             # Retrains LSTM model on AWG_Dataset_clean.csv
 ├── physics/
 │   └── thermodynamics.py               # SI psychrometric & energy balance engine
 ├── services/
@@ -53,8 +54,9 @@ AWG/
 │   └── trustworthiness.py              # Deviation metrics & boundary warnings
 └── pages/
     ├── 1_AWG_Digital_Twin.py           # Main control & animated output dashboard
-    ├── 2_Regional_Intelligence.py      # Regional suitability, optimization & SHAP
-    └── 3_Model_Trustworthiness.py      # Physics vs. ML validation & comparison
+    ├── 2_Regional_Intelligence.py      # Regional suitability & optimization
+    ├── 3_Model_Trustworthiness.py      # Physics vs. LSTM validation & TimeSHAP
+    └── 4_Engineering_Design.py         # Engineering design & filament analysis
 ```
 
 ---
@@ -69,7 +71,7 @@ AWG/
 3. **Reference Dataset & Model Artifacts (Included):**
    - `data/AWG_Dataset_clean.csv` (18,989 rows × 16 columns) and `data/AWG_Dataset_audit_log.csv` (16,867 removed rows × 21 columns) are committed in the repository.
    - `utils/config.py` and `data/preprocessing.py` load `AWG_Dataset_clean.csv` first (and fall back to `AWG_Dataset.csv` if present locally). The legacy raw `data/AWG_Dataset.csv` is no longer tracked in this repository.
-   - The trained model artifacts (`models/artifacts/xgb_water_yield.json` and `models/artifacts/scaler_metadata.json`) are also included and connected automatically by `SRPModelAdapter`.
+   - The trained model artifacts (`models/artifacts/lstm_water_yield.pt` and `models/artifacts/scaler_metadata.json`) are also included and connected automatically by `SRPLSTMModelAdapter`.
 4. **(Optional) Geospatial Köppen-Geiger Dataset:**
    `data/koppen_global_0p5.npz` is included. Other supported formats in `data/` are `koppen_india_0p1.npz`, `Beck_KG_V1_present_0p5.tif`, and `koppen_geiger_0p5.csv`.
    If omitted, the app safely reports `"Climate classification unavailable"` rather than guessing from live weather.
@@ -87,17 +89,17 @@ AWG/
   python data/clean_dataset.py
   ```
   Writes `data/AWG_Dataset_clean.csv`, `data/AWG_Dataset_audit_log.csv`, and a gitignored summary report at `data/AWG_Dataset_audit_summary.md` without modifying the raw file.
-- **Retrain the physics-residual XGBoost model** from `data/AWG_Dataset_clean.csv`:
+- **Retrain the physics-residual LSTM model** from `data/AWG_Dataset_clean.csv`:
   ```bash
-  python models/train_xgb_model.py
+  python models/train_lstm_model.py
   ```
-  Updates `models/artifacts/xgb_water_yield.json` and `models/artifacts/scaler_metadata.json` without modifying `physics/thermodynamics.py`.
+  Updates `models/artifacts/lstm_water_yield.pt` and `models/artifacts/scaler_metadata.json` without modifying `physics/thermodynamics.py`.
 
 ---
 
 ## Key Engineering Principles
 
-- **Connected Physics-Residual ML Model:** `SRPModelAdapter` loads `xgb_water_yield.json` + `scaler_metadata.json` by default (`MODEL STATUS: CONNECTED`), attenuating residuals outside validated training bounds and applying condensation gating and psychrometric caps. If no ready model artifacts are present, the UI explicitly displays `MODEL STATUS: NOT INTEGRATED` via `PlaceholderAWGModelAdapter` rather than fabricating predictions.
+- **Connected Physics-Residual LSTM Model:** `SRPLSTMModelAdapter` loads `lstm_water_yield.pt` + `scaler_metadata.json` by default (`MODEL STATUS: CONNECTED`), attenuating residuals outside validated training bounds and applying condensation gating and psychrometric caps. If no ready model artifacts are present, the UI explicitly displays `MODEL STATUS: NOT INTEGRATED` via `PlaceholderAWGModelAdapter` rather than fabricating predictions.
 - **Strict Thermodynamic Integrity:** Psychrometric humidity ratio, dew point margin, air density, enthalpy drop, and condensation feasibility use SI equations (Arden Buck 1981 + moist air ideal gas law). Extensive litre-scale output is never guessed using arbitrary airflow or efficiency constants.
 - **Physical Unit Consistency:** Open-Meteo wind speed is requested in `m/s`, surface pressure is converted from `hPa` to `mmHg` (`× 0.75006156`), and solar radiation uses `shortwave_radiation_instant` (`W/m²`). For the SRP model adapter, pressure is converted from `mmHg` to `kPa` (`× 0.13332236842105263`).
 - **Transparent Data Cleaning:** `data/clean_dataset.py` produces the audited `AWG_Dataset_clean.csv` and logs every removed row in `AWG_Dataset_audit_log.csv`. At runtime, `data/preprocessing.py` prefers `AWG_Dataset_clean.csv` (falling back to `AWG_Dataset.csv` if present), preserves raw records, safely coerces numeric fields, flags physically suspicious outliers, and logs every action.

@@ -185,7 +185,7 @@ class PlaceholderAWGModelAdapter(AWGModelInterface):
 
 class TeammateAWGModelAdapter(AWGModelInterface):
     """
-    Ready-to-use adapter that auto-discovers standard scikit-learn / XGBoost / joblib
+    Ready-to-use adapter that auto-discovers standard scikit-learn / PyTorch / joblib
     model artifacts placed in `models/artifacts/`.
 
     Supported default filenames in `models/artifacts/`:
@@ -378,16 +378,20 @@ class TeammateAWGModelAdapter(AWGModelInterface):
         return clean
 
 
-class SRPModelAdapter(AWGModelInterface):
-    """
-    Adapter for the SRP physics-residual XGBoost model (`xgb_water_yield.json` + `scaler_metadata.json`).
+_LSTM_ARTIFACT_CACHE: Dict[tuple[str, int, int], tuple[Dict[str, Any], Any]] = {}
 
-    Maps the 10 frontend features (plus current Month/Day/Solar_Hours and mmHg->kPa pressure
-    conversion) to the 13 canonical SRP inputs, attenuates residuals to 0 outside training bounds,
-    adds the first-principles physics baseline, and enforces condensation gating & psychrometric cap.
+
+class SRPLSTMModelAdapter(AWGModelInterface):
+    """
+    Adapter for the SRP physics-residual PyTorch LSTM model (`lstm_water_yield.pt` + `scaler_metadata.json`).
+
+    Maps the 10 frontend features (plus Month/Day/Solar_Hours and mmHg->kPa pressure conversion)
+    to the 13 canonical SRP inputs, evaluates the causal LSTM residual over temporal sequences,
+    attenuates residuals to 0 outside training bounds, adds the first-principles physics baseline,
+    and enforces condensation gating & psychrometric cap.
     """
 
-    MODEL_FILE = "xgb_water_yield.json"
+    MODEL_FILE = "lstm_water_yield.pt"
     METADATA_FILE = "scaler_metadata.json"
     _MMHG_TO_KPA = 0.13332236842105263
     _DEFAULT_AIRFLOW_CFM = 115.0
@@ -400,6 +404,10 @@ class SRPModelAdapter(AWGModelInterface):
         self.metadata: Dict[str, Any] = {}
         self.model_path: Optional[Path] = None
         self.load_error: Optional[str] = None
+        self.seq_len: int = 6
+        self.scaler_mean: np.ndarray = np.zeros(13, dtype=np.float32)
+        self.scaler_std: np.ndarray = np.ones(13, dtype=np.float32)
+        self.baseline_event: np.ndarray = np.zeros(13, dtype=np.float64)
         self._load_artifacts()
 
     def _load_artifacts(self) -> None:
@@ -409,13 +417,48 @@ class SRPModelAdapter(AWGModelInterface):
             return
 
         try:
-            self.metadata = json.loads(meta_path.read_text(encoding="utf-8"))
-            import xgboost as xgb
+            cache_key = (
+                str(model_path.resolve()),
+                model_path.stat().st_mtime_ns,
+                meta_path.stat().st_mtime_ns,
+            )
+            cached = _LSTM_ARTIFACT_CACHE.get(cache_key)
+            if cached is not None:
+                self.metadata, self.model = cached
+            else:
+                import torch
+                from models.lstm_model import AWGPhysicsResidualLSTM
 
-            reg = xgb.XGBRegressor()
-            reg.load_model(str(model_path))
-            self.model = reg
+                metadata = json.loads(meta_path.read_text(encoding="utf-8"))
+                n_feats = len(metadata.get("feature_order", [])) or 13
+                lstm_model = AWGPhysicsResidualLSTM(
+                    input_size=n_feats,
+                    hidden_size=int(metadata.get("hidden_size", 64)),
+                    num_layers=int(metadata.get("num_layers", 2)),
+                    dropout=float(metadata.get("dropout", 0.15)),
+                )
+                state_dict = torch.load(model_path, map_location="cpu", weights_only=True)
+                lstm_model.load_state_dict(state_dict)
+                lstm_model.eval()
+                _LSTM_ARTIFACT_CACHE[cache_key] = (metadata, lstm_model)
+                self.metadata = metadata
+                self.model = lstm_model
+
             self.model_path = model_path
+            self.seq_len = max(1, int(self.metadata.get("seq_len", 6)))
+            n_feats = len(self.feature_order)
+            self.scaler_mean = np.asarray(
+                self.metadata.get("scaler_mean", np.zeros(n_feats)),
+                dtype=np.float32,
+            )
+            self.scaler_std = np.maximum(
+                np.asarray(self.metadata.get("scaler_std", np.ones(n_feats)), dtype=np.float32),
+                1e-6,
+            )
+            if "baseline_event" in self.metadata:
+                self.baseline_event = np.asarray(self.metadata["baseline_event"], dtype=np.float64)
+            else:
+                self.baseline_event = self.scaler_mean.astype(np.float64)
         except Exception as exc:
             self.model = None
             self.load_error = f"Error loading {self.MODEL_FILE}: {exc}"
@@ -478,12 +521,12 @@ class SRPModelAdapter(AWGModelInterface):
         return ModelStatus(
             is_connected=True,
             status_badge="MODEL STATUS: CONNECTED",
-            model_name="XGBoost Physics-Residual AWG Regressor (SRP)",
-            model_version="1.0",
+            model_name="LSTM Physics-Residual AWG Regressor (SRP)",
+            model_version="2.0",
             target_variable=TARGET_VARIABLE_NAME,
             expected_features=self.feature_order,
             artifact_path=str(self.model_path),
-            message=f"Connected to {self.MODEL_FILE} ({self.metadata.get('model_mode', 'physics_residual')}).",
+            message=f"Connected to {self.MODEL_FILE} ({self.metadata.get('model_mode', 'physics_residual')}, seq_len={self.seq_len}).",
             output_semantics="rate_l_per_h",
             measurement_interval_hours=1.0,
             validated_feature_bounds=self.get_validated_bounds(),
@@ -627,18 +670,153 @@ class SRPModelAdapter(AWGModelInterface):
             ood |= col > float(b["max"])
         return ood
 
-    def _predict_srp_df(self, srp_df: pd.DataFrame) -> np.ndarray:
-        x_arr = np.ascontiguousarray(srp_df.to_numpy(dtype=np.float32))
-        if hasattr(self.model, "get_booster"):
-            residuals = np.asarray(self.model.get_booster().inplace_predict(x_arr), dtype=float).ravel()
-        else:
-            residuals = np.asarray(self.model.predict(x_arr), dtype=float).ravel()
+    def _predict_raw_residuals_seq(self, seq_arr: np.ndarray) -> np.ndarray:
+        """Run PyTorch LSTM inference on a 3D unscaled sequence array (N, T, F)."""
+        import torch
+        from models.lstm_model import standardize_sequences
+
+        x_std = np.ascontiguousarray(
+            standardize_sequences(seq_arr, self.scaler_mean, self.scaler_std),
+            dtype=np.float32,
+        )
+        with torch.no_grad():
+            preds = self.model(torch.from_numpy(x_std)).cpu().numpy()
+        return np.asarray(preds, dtype=float).ravel()
+
+    def predict_sequences(self, seq_arr: np.ndarray) -> np.ndarray:
+        """Evaluate full physics-residual LSTM pipeline on 3D sequence input (N, T, F)."""
+        if not self.is_ready():
+            raise RuntimeError("ML model is not connected.")
+        arr = np.asarray(seq_arr, dtype=float)
+        if arr.ndim == 2:
+            arr = arr[:, None, :]
+        residuals = self._predict_raw_residuals_seq(arr)
+        last_df = pd.DataFrame(arr[:, -1, :], columns=self.feature_order)
         if self.metadata.get("model_mode") == "physics_residual":
-            ood = self._is_ood_mask(srp_df)
+            ood = self._is_ood_mask(last_df)
             residuals = np.where(ood, 0.0, residuals)
-            y_phys, cap = self._physics_baseline_and_cap_vectorized(srp_df)
+            y_phys, cap = self._physics_baseline_and_cap_vectorized(last_df)
             return np.where(cap <= 0.0, 0.0, np.minimum(cap, np.maximum(0.0, y_phys + residuals)))
         return np.clip(residuals, 0.0, None)
+
+    def predict_sequences_2d(self, seq_arr: np.ndarray) -> np.ndarray:
+        """2D (N, 1) wrapper around predict_sequences required by TimeSHAP."""
+        return self.predict_sequences(seq_arr).reshape(-1, 1)
+
+    def _predict_srp_df(self, srp_df: pd.DataFrame) -> np.ndarray:
+        x_2d = srp_df[self.feature_order].to_numpy(dtype=np.float32)
+        seq_3d = np.repeat(x_2d[:, None, :], self.seq_len, axis=1)
+        return self.predict_sequences(seq_3d)
+
+    def predict_trajectory_df(self, features_df: pd.DataFrame) -> np.ndarray:
+        """Predict hourly rates across an ordered time-step trajectory using causal sliding windows."""
+        if not self.is_ready():
+            raise RuntimeError("ML model is not connected.")
+        srp_df = self._to_srp_dataframe(features_df)
+        x_2d = srp_df[self.feature_order].to_numpy(dtype=np.float32)
+        h = len(x_2d)
+        if h == 0:
+            return np.array([], dtype=float)
+        seq_3d = np.zeros((h, self.seq_len, x_2d.shape[1]), dtype=np.float32)
+        for i in range(h):
+            start = max(0, i - self.seq_len + 1)
+            win = x_2d[start:i + 1]
+            if len(win) < self.seq_len:
+                pad = np.repeat(x_2d[0:1], self.seq_len - len(win), axis=0)
+                win = np.vstack([pad, win])
+            seq_3d[i] = win
+        return self.predict_sequences(seq_3d)
+
+    @staticmethod
+    def _parse_iso_temporal_row(time_str: Any) -> tuple[float, float, float, str]:
+        try:
+            dt = datetime.fromisoformat(str(time_str))
+            return float(dt.month), float(dt.day), float(dt.hour + dt.minute / 60.0), dt.strftime("%H:%M")
+        except ValueError:
+            now = datetime.now()
+            return float(now.month), float(now.day), float(now.hour + now.minute / 60.0), now.strftime("%H:%M")
+
+    def build_sequence_from_weather(
+        self,
+        weather_data: Dict[str, Any],
+        machine_params: Dict[str, float],
+        seq_len: Optional[int] = None,
+    ) -> tuple[np.ndarray, List[str]]:
+        """
+        Build a (1, L, 13) temporal sequence and readable step labels from live
+        weather hourly_series (falling back to a steady-state window if unavailable).
+        """
+        target_len = max(1, int(seq_len or self.seq_len))
+        hourly = weather_data.get("hourly_series") or []
+        valid_rows = [
+            r for r in hourly
+            if (
+                r.get("ambient_temp_c") is not None
+                and r.get("relative_humidity_pct") is not None
+                and r.get("dew_point_c") is not None
+                and r.get("pressure_mmhg") is not None
+            )
+        ]
+        if len(valid_rows) >= 2:
+            chosen = valid_rows[:target_len]
+            if len(chosen) < target_len:
+                chosen = [chosen[0]] * (target_len - len(chosen)) + chosen
+            feat_rows: List[Dict[str, float]] = []
+            step_labels: List[str] = []
+            for idx, r in enumerate(chosen):
+                m_v, d_v, sh_v, hhmm = self._parse_iso_temporal_row(r.get("time", ""))
+                offset = idx - (target_len - 1)
+                tag = "t0" if offset == 0 else f"t{offset}"
+                step_labels.append(f"{hhmm} ({tag})")
+                feat_rows.append({
+                    "Month": m_v,
+                    "Day": d_v,
+                    "Solar_Hours": sh_v,
+                    "Solar_Radiation": float(r.get("solar_radiation_wm2") or weather_data.get("solar_radiation_wm2") or 0.0),
+                    "Tevp": float(machine_params["Tevp"]),
+                    "Thot": float(machine_params["Thot"]),
+                    "Tcold": float(machine_params["Tcold"]),
+                    "Th_TEC": float(machine_params["Th_TEC"]),
+                    "Ambient_Temp": float(r["ambient_temp_c"]),
+                    "Relative_Humidity": float(r["relative_humidity_pct"]),
+                    "Wind_Speed": float(r.get("wind_speed_ms") or weather_data.get("wind_speed_ms") or 0.0),
+                    "Absolute_Pressure": float(r["pressure_mmhg"]) * self._MMHG_TO_KPA,
+                    "Dew_Point_Temp": float(r["dew_point_c"]),
+                })
+            srp_df = pd.DataFrame(feat_rows, columns=self.feature_order)
+            return srp_df.to_numpy(dtype=np.float64)[None, :, :], step_labels
+
+        # Steady-state fallback
+        from models.prediction_service import assemble_feature_dict
+
+        base_feats, _ = assemble_feature_dict(weather_data, machine_params)
+        srp_df = self._to_srp_dataframe(pd.DataFrame([base_feats]))
+        row_vec = srp_df.to_numpy(dtype=np.float64)[0]
+        seq = np.repeat(row_vec[None, None, :], target_len, axis=1)
+        step_labels = [
+            "t0 (Current)" if i == target_len - 1 else f"t-{target_len - 1 - i}"
+            for i in range(target_len)
+        ]
+        return seq, step_labels
+
+    def prepare_background_sequences(
+        self,
+        background_df: Optional[pd.DataFrame],
+        max_sequences: int = 24,
+    ) -> tuple[Optional[np.ndarray], np.ndarray]:
+        """Build contiguous background (N, seq_len, 13) windows and a (1, 13) baseline event."""
+        baseline = self.baseline_event.reshape(1, -1).astype(np.float64)
+        srp_bg = self.prepare_background_frame(background_df) if background_df is not None else None
+        if srp_bg is None or len(srp_bg) < self.seq_len:
+            return None, baseline
+
+        arr = srp_bg[self.feature_order].to_numpy(dtype=np.float64)
+        n_possible = len(arr) - self.seq_len + 1
+        step = max(1, n_possible // max(1, max_sequences))
+        seqs = [arr[i:i + self.seq_len] for i in range(0, n_possible, step)][:max_sequences]
+        if not seqs:
+            return None, baseline
+        return np.stack(seqs, axis=0), baseline
 
     @classmethod
     def _parse_solar_hour(cls, val: Any) -> float:
@@ -718,7 +896,7 @@ class SRPModelAdapter(AWGModelInterface):
                 success=True,
                 predicted_water_litres=round(pred, 4),
                 status_label="ML PREDICTION ACTIVE",
-                message="Prediction generated from integrated SRP physics-residual XGBoost model.",
+                message="Prediction generated from integrated SRP physics-residual LSTM model.",
                 features_used={k: float(v) for k, v in srp_df.iloc[0].items()},
                 raw_model_object=self.model,
             )
@@ -747,16 +925,14 @@ class SRPModelAdapter(AWGModelInterface):
     def get_prediction_diagnostics(
         self, features: Dict[str, float]
     ) -> Optional[PredictionDiagnostics]:
-        """Expose physics baseline, XGBoost residual, OOD attenuation, cap, and 90% conformal bounds."""
+        """Expose physics baseline, LSTM residual, OOD attenuation, cap, and 90% conformal bounds."""
         if not self.is_ready():
             return None
         try:
             srp_df = self._to_srp_dataframe(pd.DataFrame([features]))
-            x_arr = np.ascontiguousarray(srp_df.to_numpy(dtype=np.float32))
-            if hasattr(self.model, "get_booster"):
-                raw_res = float(np.asarray(self.model.get_booster().inplace_predict(x_arr), dtype=float).ravel()[0])
-            else:
-                raw_res = float(np.asarray(self.model.predict(x_arr), dtype=float).ravel()[0])
+            x_2d = srp_df[self.feature_order].to_numpy(dtype=np.float32)
+            seq_3d = np.repeat(x_2d[:, None, :], self.seq_len, axis=1)
+            raw_res = float(self._predict_raw_residuals_seq(seq_3d)[0])
 
             ood_feats = self._get_ood_feature_names(srp_df)
             is_ood = bool(ood_feats)
@@ -801,9 +977,12 @@ class SRPModelAdapter(AWGModelInterface):
             return None
 
 
+SRPModelAdapter = SRPLSTMModelAdapter
+
+
 def get_active_model_adapter() -> AWGModelInterface:
-    """Return SRPModelAdapter or TeammateAWGModelAdapter if artifacts exist, else placeholder."""
-    srp_adapter = SRPModelAdapter()
+    """Return SRPLSTMModelAdapter or TeammateAWGModelAdapter if artifacts exist, else placeholder."""
+    srp_adapter = SRPLSTMModelAdapter()
     if srp_adapter.is_ready():
         return srp_adapter
     adapter = TeammateAWGModelAdapter()

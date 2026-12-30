@@ -13,6 +13,8 @@ from components.charts import (
     plot_shap_impact_ranking,
     plot_shap_local_waterfall,
     plot_shap_summary_beeswarm,
+    plot_timeshap_cell_heatmap,
+    plot_timeshap_event_importance,
     plot_two_sided_comparison_bar,
 )
 from components.map_component import refresh_environmental_and_climate_data
@@ -214,7 +216,7 @@ adapter = get_active_model_adapter()
 model_status = adapter.get_status()
 
 tab_val, tab_shap = st.tabs(
-    ["Thermodynamic & Physics Validation", "Model Interpretability — SHAP Analysis"]
+    ["Thermodynamic & Physics Validation", "Model Interpretability — TimeSHAP & SHAP Analysis"]
 )
 
 with tab_val:
@@ -956,26 +958,26 @@ with tab_val:
 
 
 with tab_shap:
-    render_section_header("Explainable AI", "MODEL INTERPRETABILITY — SHAP ANALYSIS", compact=True)
+    render_section_header("Explainable AI", "MODEL INTERPRETABILITY — TIMESHAP & SHAP ANALYSIS", compact=True)
 
     shap_source = st.radio(
         "Explainability Source",
         options=[
-            "Active XGBoost Physics-Residual Model (Live)",
+            "Active LSTM Physics-Residual Model (Live TimeSHAP)",
             "Engineering / LSTM Backend (Teammate)",
         ],
         horizontal=True,
         key="p3_shap_source_radio",
     )
 
-    if shap_source == "Active XGBoost Physics-Residual Model (Live)":
+    if shap_source == "Active LSTM Physics-Residual Model (Live TimeSHAP)":
         if not model_status.is_connected:
             st.markdown(
                 """
                 <div class="awg-banner awg-banner-warn">
                   <strong>PHYSICS-BASED MODEL INTEGRATION PENDING:</strong> Connect the trained
-                  XGBoost physics-residual model to compute live global and local SHAP feature attributions.
-                  No SHAP values are fabricated.
+                  LSTM physics-residual model to compute live global and local TimeSHAP attributions.
+                  No TimeSHAP values are fabricated.
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -1015,9 +1017,9 @@ with tab_shap:
                     context_label = rev_loc_res.location.name
 
             if not target_weather or not target_params:
-                st.info("Weather telemetry and machine parameters are required to compute SHAP explanations.")
+                st.info("Weather telemetry and machine parameters are required to compute TimeSHAP explanations.")
             else:
-                with st.spinner(f"Computing SHAP feature attributions for {context_label}..."):
+                with st.spinner(f"Computing TimeSHAP temporal & feature attributions for {context_label}..."):
                     shap_res = _compute_cached_shap(
                         weather_json=json.dumps(target_weather, sort_keys=True),
                         params_json=json.dumps(target_params, sort_keys=True),
@@ -1049,6 +1051,28 @@ with tab_shap:
                         for line in shap_res.limiting_factor_reasons:
                             st.markdown(f"- {line}")
 
+                    if getattr(shap_res, "temporal_reasons", None):
+                        st.markdown("**Temporal Attribution Insights (TimeSHAP)**")
+                        for t_line in shap_res.temporal_reasons:
+                            st.markdown(f"- {t_line}")
+
+                    ts_ev = getattr(shap_res, "event_importance_df", None)
+                    ts_cell = getattr(shap_res, "cell_importance_df", None)
+                    if (ts_ev is not None and not ts_ev.empty) or (ts_cell is not None and not ts_cell.empty):
+                        t1, t2 = st.columns(2, gap="large")
+                        with t1:
+                            if ts_ev is not None and not ts_ev.empty:
+                                st.plotly_chart(
+                                    plot_timeshap_event_importance(ts_ev),
+                                    use_container_width=True,
+                                )
+                        with t2:
+                            if ts_cell is not None and not ts_cell.empty:
+                                st.plotly_chart(
+                                    plot_timeshap_cell_heatmap(ts_cell, FEATURE_HUMAN_LABELS),
+                                    use_container_width=True,
+                                )
+
                     sh1, sh2 = st.columns(2, gap="large")
                     with sh1:
                         st.plotly_chart(
@@ -1077,8 +1101,8 @@ with tab_shap:
                                     columns={
                                         "label": "Environmental Driver",
                                         "feature_value": "Current Value",
-                                        "mean_abs_shap": "Mean |SHAP| (L/h)",
-                                        "local_shap": "Local Impact (L/h)",
+                                        "mean_abs_shap": "Mean |TimeSHAP| (L/h)",
+                                        "local_shap": "Local TimeSHAP (L/h)",
                                     }
                                 ),
                                 use_container_width=True,
@@ -1094,15 +1118,15 @@ with tab_shap:
                                     columns={
                                         "label": "Machine Parameter",
                                         "feature_value": "Setpoint (°C)",
-                                        "mean_abs_shap": "Mean |SHAP| (L/h)",
-                                        "local_shap": "Local Impact (L/h)",
+                                        "mean_abs_shap": "Mean |TimeSHAP| (L/h)",
+                                        "local_shap": "Local TimeSHAP (L/h)",
                                     }
                                 ),
                                 use_container_width=True,
                                 hide_index=True,
                             )
 
-                    with st.expander("Global SHAP Summary Distribution (Beeswarm)", expanded=False):
+                    with st.expander("Global TimeSHAP Summary Distribution (Beeswarm)", expanded=False):
                         st.plotly_chart(
                             plot_shap_summary_beeswarm(
                                 shap_res.summary_shap_matrix,
