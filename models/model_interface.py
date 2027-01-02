@@ -12,6 +12,7 @@ INSTRUCTIONS FOR TEAMMATE INTEGRATING THE TRAINED ML MODEL:
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import lru_cache
 import json
 import math
 from pathlib import Path
@@ -389,6 +390,8 @@ class SRPModelAdapter(AWGModelInterface):
 
     MODEL_FILE = "xgb_water_yield.json"
     METADATA_FILE = "scaler_metadata.json"
+    PREDICTION_MESSAGE = "Prediction generated from integrated SRP physics-residual XGBoost model."
+    fallback_note: str = ""
     _MMHG_TO_KPA = 0.13332236842105263
     _DEFAULT_AIRFLOW_CFM = 115.0
     _OOD_IGNORED = frozenset({"Month", "Day", "Solar_Hours", "Solar_Radiation"})
@@ -478,12 +481,15 @@ class SRPModelAdapter(AWGModelInterface):
         return ModelStatus(
             is_connected=True,
             status_badge="MODEL STATUS: CONNECTED",
-            model_name="XGBoost Physics-Residual AWG Regressor (SRP)",
+            model_name="XGBoost Physics-Residual AWG Regressor",
             model_version="1.0",
             target_variable=TARGET_VARIABLE_NAME,
             expected_features=self.feature_order,
             artifact_path=str(self.model_path),
-            message=f"Connected to {self.MODEL_FILE} ({self.metadata.get('model_mode', 'physics_residual')}).",
+            message=(
+                f"Connected to {self.MODEL_FILE} ({self.metadata.get('model_mode', 'physics_residual')})."
+                + (f" XGBoost fallback in use: {self.fallback_note}" if self.fallback_note else "")
+            ),
             output_semantics="rate_l_per_h",
             measurement_interval_hours=1.0,
             validated_feature_bounds=self.get_validated_bounds(),
@@ -627,12 +633,26 @@ class SRPModelAdapter(AWGModelInterface):
             ood |= col > float(b["max"])
         return ood
 
-    def _predict_srp_df(self, srp_df: pd.DataFrame) -> np.ndarray:
-        x_arr = np.ascontiguousarray(srp_df.to_numpy(dtype=np.float32))
+    def _model_output(self, x_arr: np.ndarray) -> np.ndarray:
+        """Raw regressor output for a float32 (rows, features) matrix."""
         if hasattr(self.model, "get_booster"):
-            residuals = np.asarray(self.model.get_booster().inplace_predict(x_arr), dtype=float).ravel()
-        else:
-            residuals = np.asarray(self.model.predict(x_arr), dtype=float).ravel()
+            return np.asarray(self.model.get_booster().inplace_predict(x_arr), dtype=float).ravel()
+        return np.asarray(self.model.predict(x_arr), dtype=float).ravel()
+
+    def _raw_residuals(self, srp_df: pd.DataFrame) -> np.ndarray:
+        """Model output with explicit NaN/inf checks. Never substitutes values."""
+        x_arr = np.ascontiguousarray(srp_df.to_numpy(dtype=np.float32))
+        finite = np.isfinite(x_arr).all(axis=0)
+        if not finite.all():
+            bad = [c for c, ok in zip(srp_df.columns, finite) if not ok]
+            raise ValueError(f"Non-finite model input in: {', '.join(bad)}")
+        out = self._model_output(x_arr)
+        if len(out) != len(x_arr) or not np.isfinite(out).all():
+            raise ValueError("Model returned a non-finite or wrongly shaped output.")
+        return out
+
+    def _predict_srp_df(self, srp_df: pd.DataFrame) -> np.ndarray:
+        residuals = self._raw_residuals(srp_df)
         if self.metadata.get("model_mode") == "physics_residual":
             ood = self._is_ood_mask(srp_df)
             residuals = np.where(ood, 0.0, residuals)
@@ -718,7 +738,7 @@ class SRPModelAdapter(AWGModelInterface):
                 success=True,
                 predicted_water_litres=round(pred, 4),
                 status_label="ML PREDICTION ACTIVE",
-                message="Prediction generated from integrated SRP physics-residual XGBoost model.",
+                message=self.PREDICTION_MESSAGE,
                 features_used={k: float(v) for k, v in srp_df.iloc[0].items()},
                 raw_model_object=self.model,
             )
@@ -747,16 +767,12 @@ class SRPModelAdapter(AWGModelInterface):
     def get_prediction_diagnostics(
         self, features: Dict[str, float]
     ) -> Optional[PredictionDiagnostics]:
-        """Expose physics baseline, XGBoost residual, OOD attenuation, cap, and 90% conformal bounds."""
+        """Expose physics baseline, model residual, OOD attenuation, cap, and 90% conformal bounds."""
         if not self.is_ready():
             return None
         try:
             srp_df = self._to_srp_dataframe(pd.DataFrame([features]))
-            x_arr = np.ascontiguousarray(srp_df.to_numpy(dtype=np.float32))
-            if hasattr(self.model, "get_booster"):
-                raw_res = float(np.asarray(self.model.get_booster().inplace_predict(x_arr), dtype=float).ravel()[0])
-            else:
-                raw_res = float(np.asarray(self.model.predict(x_arr), dtype=float).ravel()[0])
+            raw_res = float(self._raw_residuals(srp_df)[0])
 
             ood_feats = self._get_ood_feature_names(srp_df)
             is_ood = bool(ood_feats)
@@ -801,12 +817,109 @@ class SRPModelAdapter(AWGModelInterface):
             return None
 
 
+@lru_cache(maxsize=2)
+def _load_keras_model(path: str, mtime_ns: int) -> Any:
+    """Load a Keras model once per file version (Streamlit reruns build new adapters)."""
+    import keras
+
+    return keras.models.load_model(path, compile=False)
+
+
+class LSTMModelAdapter(SRPModelAdapter):
+    """
+    Physics-residual LSTM adapter.
+
+    Reuses the SRP feature mapping, OOD attenuation, physics baseline, condensation gate
+    and psychrometric cap; only the residual regressor differs.
+
+    Live requests carry a single operating state and no time-stamped history, so every row
+    is repeated `sequence_length` times. The LSTM therefore has NO temporal memory in live
+    use, and each row of a batch is predicted independently of the others.
+    """
+
+    MODEL_FILE = "lstm_awg_model.keras"
+    SCALER_FILE = "lstm_scaler.joblib"
+    METADATA_FILE = "lstm_metadata.json"
+    PREDICTION_MESSAGE = (
+        "Prediction generated from the physics-residual LSTM "
+        "(current state repeated across the sequence window; no history)."
+    )
+    _BATCH_SIZE = 4096
+
+    def _load_artifacts(self) -> None:
+        self.scaler: Any = None
+        self.sequence_length = 0
+        paths = [self.artifacts_dir / n for n in (self.MODEL_FILE, self.SCALER_FILE, self.METADATA_FILE)]
+        missing = [p.name for p in paths if not p.is_file()]
+        self.artifacts_present = len(missing) < len(paths)
+        if missing:
+            self.load_error = (
+                f"Missing LSTM artifact(s): {', '.join(missing)}. Run: python models/train_lstm_model.py"
+            )
+            return
+        model_path, scaler_path, meta_path = paths
+        try:
+            import joblib
+
+            metadata = json.loads(meta_path.read_text(encoding="utf-8"))
+            sequence_length = int(metadata["sequence_length"])
+            n_features = len(metadata["feature_order"])
+            scaler = joblib.load(scaler_path)
+            if sequence_length < 1 or scaler.n_features_in_ != n_features:
+                raise ValueError("Metadata and scaler disagree.")
+            model = _load_keras_model(str(model_path), model_path.stat().st_mtime_ns)
+            if tuple(model.input_shape[1:]) != (sequence_length, n_features):
+                raise ValueError(f"Unexpected model input shape {model.input_shape}.")
+            self.metadata, self.scaler, self.model = metadata, scaler, model
+            self.sequence_length = sequence_length
+            self.model_path = model_path
+        except Exception as exc:
+            self.model = None
+            self.load_error = f"Error loading LSTM artifacts: {exc}"
+
+    def _model_output(self, x_arr: np.ndarray) -> np.ndarray:
+        scaled = np.asarray(
+            self.scaler.transform(pd.DataFrame(x_arr, columns=self.feature_order)), dtype=np.float32
+        )
+        outputs = []
+        for start in range(0, len(scaled), self._BATCH_SIZE):
+            chunk = scaled[start : start + self._BATCH_SIZE]
+            windows = np.repeat(chunk[:, None, :], self.sequence_length, axis=1)
+            outputs.append(np.asarray(self.model(windows, training=False), dtype=float).ravel())
+        return np.concatenate(outputs) if outputs else np.empty(0)
+
+    def get_status(self) -> ModelStatus:
+        if not self.is_ready():
+            status = PlaceholderAWGModelAdapter().get_status()
+            status.message = self.load_error or status.message
+            return status
+        return ModelStatus(
+            is_connected=True,
+            status_badge="MODEL STATUS: CONNECTED",
+            model_name=str(self.metadata.get("model_name", "LSTM Physics-Residual AWG Regressor")),
+            model_version=str(self.metadata.get("version", "1.0")),
+            target_variable=TARGET_VARIABLE_NAME,
+            expected_features=self.feature_order,
+            artifact_path=str(self.model_path),
+            message=f"Connected to {self.MODEL_FILE} (physics_residual, no live history).",
+            output_semantics="rate_l_per_h",
+            measurement_interval_hours=1.0,
+            validated_feature_bounds=self.get_validated_bounds(),
+        )
+
+
 def get_active_model_adapter() -> AWGModelInterface:
-    """Return SRPModelAdapter or TeammateAWGModelAdapter if artifacts exist, else placeholder."""
-    srp_adapter = SRPModelAdapter()
-    if srp_adapter.is_ready():
-        return srp_adapter
+    """
+    Priority: LSTM -> XGBoost (fallback) -> generic joblib adapter -> placeholder.
+    """
+    lstm = LSTMModelAdapter()
+    if lstm.is_ready():
+        return lstm
+    xgb_adapter = SRPModelAdapter()
+    if xgb_adapter.is_ready():
+        xgb_adapter.fallback_note = lstm.load_error or ""
+        return xgb_adapter
     adapter = TeammateAWGModelAdapter()
     if adapter.is_ready():
         return adapter
-    return PlaceholderAWGModelAdapter()
+    return lstm if lstm.artifacts_present else PlaceholderAWGModelAdapter()

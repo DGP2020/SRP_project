@@ -1,0 +1,122 @@
+{
+  "model_name": "LSTM Physics-Residual AWG Regressor",
+  "model_mode": "physics_residual",
+  "version": "1.0",
+  "model_format": "keras",
+  "feature_order": [
+    "Month",
+    "Day",
+    "Solar_Hours",
+    "Solar_Radiation",
+    "Tevp",
+    "Thot",
+    "Tcold",
+    "Th_TEC",
+    "Ambient_Temp",
+    "Relative_Humidity",
+    "Wind_Speed",
+    "Absolute_Pressure",
+    "Dew_Point_Temp"
+  ],
+  "sequence_length": 12,
+  "seq_len": 12,
+  "live_sequence_strategy": "repeat_current_row",
+  "feature_bounds": {
+    "Month": {
+      "min": 1.0,
+      "max": 11.0
+    },
+    "Day": {
+      "min": 1.0,
+      "max": 31.0
+    },
+    "Solar_Hours": {
+      "min": 8.0,
+      "max": 16.916666666666668
+    },
+    "Solar_Radiation": {
+      "min": 61.5,
+      "max": 1360.8
+    },
+    "Tevp": {
+      "min": 21.5,
+      "max": 28.0
+    },
+    "Thot": {
+      "min": 83.0,
+      "max": 87.0
+    },
+    "Tcold": {
+      "min": 25.0,
+      "max": 30.0
+    },
+    "Th_TEC": {
+      "min": 59.0,
+      "max": 65.0
+    },
+    "Ambient_Temp": {
+      "min": 21.4,
+      "max": 40.9
+    },
+    "Relative_Humidity": {
+      "min": 38.0,
+      "max": 88.0
+    },
+    "Wind_Speed": {
+      "min": 0.0,
+      "max": 3.0
+    },
+    "Absolute_Pressure": {
+      "min": 100.73838157894737,
+      "max": 101.64497368421053
+    },
+    "Dew_Point_Temp": {
+      "min": 6.6,
+      "max": 26.5
+    }
+  },
+  "output_semantics": "rate_l_per_h",
+  "measurement_interval_hours": 1.0,
+  "conformal_q90": 0.2809,
+  "conformal_basis": "condensing calibration rows, repeated-row inference",
+  "mae": 0.4457146322119823,
+  "rmse": 0.4879064653873905,
+  "r2": -5.470716901465759,
+  "evaluation": {
+    "lstm_live_all_test_rows": {
+      "mae": 0.4457146322119823,
+      "rmse": 0.4879064653873905,
+      "r2": -5.470716901465759
+    },
+    "lstm_live_condensing": {
+      "mae": 0.10441556015619657,
+      "rmse": 0.13395104331760296,
+      "r2": 0.5006587321652347
+    },
+    "lstm_history_condensing": {
+      "mae": 0.10441556015619657,
+      "rmse": 0.13395104331760296,
+      "r2": 0.5006587321652347
+    },
+    "physics_only_condensing": {
+      "mae": 0.10441556015619657,
+      "rmse": 0.13395104331760296,
+      "r2": 0.5006587321652347
+    },
+    "xgboost_condensing": {
+      "mae": 0.10441556015619657,
+      "rmse": 0.13395104331760296,
+      "r2": 0.5006587321652347
+    }
+  },
+  "n_train": 11381,
+  "n_cal": 3830,
+  "n_test": 3778,
+  "n_train_condensing": 1782,
+  "n_cal_condensing": 108,
+  "n_test_condensing": 108,
+  "retained_rows": 18989,
+  "dropped_rows": 16867,
+  "training_source": "data/AWG_Dataset_clean.csv",
+  "surrogate_fidelity_note": "The dataset may be synthetic. Metrics describe fidelity to that data, not hardware accuracy. Most rows are non-condensing under the physics gate, and live inference has no temporal memory."
+}

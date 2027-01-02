@@ -4,13 +4,28 @@ The Streamlit frontend is **decoupled** from the ML backend through `AWGModelInt
 
 `get_active_model_adapter()` selects the first ready adapter in priority order:
 
-1. **`SRPModelAdapter`** — Active primary adapter (physics-residual XGBoost model)
-2. **`TeammateAWGModelAdapter`** — Fallback adapter for `.joblib` / `.pkl` models
-3. **`PlaceholderAWGModelAdapter`** — Displays `MODEL STATUS: NOT INTEGRATED` when no artifacts are present
+1. **`LSTMModelAdapter`** — Active primary adapter (physics-residual LSTM)
+2. **`SRPModelAdapter`** — XGBoost fallback
+3. **`TeammateAWGModelAdapter`** — Fallback adapter for `.joblib` / `.pkl` models
+4. **`PlaceholderAWGModelAdapter`** — Displays `MODEL STATUS: NOT INTEGRATED` when no artifacts are present
 
 ---
 
-## 1. Active Primary Adapter: `SRPModelAdapter`
+## 0. Active Primary Adapter: `LSTMModelAdapter`
+
+Artifacts in `models/artifacts/`, all written by `python models/train_lstm_model.py`:
+`lstm_awg_model.keras`, `lstm_scaler.joblib`, `lstm_metadata.json`.
+
+It subclasses `SRPModelAdapter`, so the feature mapping, kPa conversion, OOD attenuation, physics baseline, condensation gate, psychrometric cap and SHAP path are shared. Only the residual regressor differs.
+
+- **Architecture:** input (12, 13) → LSTM(32) → Dropout(0.1) → Dense(16, relu) → Dense(1).
+- **Why residual, not direct:** it keeps the existing physics guarantees and diagnostics.
+- **Data:** 5-minute rows. Windows never cross a gap, day or `curve_id`; segment starts are padded with their first row.
+- **Split:** about 60/20/20 by rows, grouped by `curve_id`, with condensing curves in every split. Scaler and bounds use training rows only.
+- **Live history:** none. Each row is repeated 12 times, including the first prediction. Training adds repeated-row windows, and headline metrics and `conformal_q90` use this same mode. `evaluation.lstm_history_condensing` in the metadata shows results with real windows for comparison.
+- **Uncertainty:** `conformal_q90` uses only condensing calibration rows. Grouped splitting and very few curves mean 90% coverage is not guaranteed.
+
+## 1. Fallback Adapter: `SRPModelAdapter` (XGBoost)
 
 `SRPModelAdapter` automatically loads the following files from `models/artifacts/`:
 

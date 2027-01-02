@@ -11,3 +11,6 @@ streamlit-folium>=0.22.0
 geopy>=2.4.0
 requests>=2.31.0
 joblib>=1.4.0
+tensorflow>=2.16
+keras>=3.0
+pytest>=8.0
